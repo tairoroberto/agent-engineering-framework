@@ -73,3 +73,6 @@ tell the operator the exact UI cancellation needed. The launcher records only
 the failure category and reported retry delay. No candidate creates a
 recoverable capacity wait while classification and required gates stay unchanged;
 it never consumes the code-convergence budget.
+
+Use `core/communication.md` for instruction clarity and adaptive output. Use
+`core/exploration.md` for evidence-driven exploration and stop conditions.

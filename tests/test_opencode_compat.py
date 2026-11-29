@@ -112,12 +112,13 @@ class OpenCodeCompatibilityTest(unittest.TestCase):
             self.assertEqual("copilot", models[0]["provider"])
 
     def test_fresh_dispatch_uses_isolated_v2_server_and_no_auto_approval(self):
-        route = {"harness": "opencode", "agent": "developer", "model": "openai/gpt-5.5"}
+        route = {"harness": "opencode", "agent": "developer", "model": "openai/gpt-5.5", "provider": "openai"}
         for major in (1, 2):
             with self.subTest(major=major), patch.object(compat, "installed_major", return_value=major), patch.object(activity.shutil, "which", return_value="/bin/opencode"):
                 command = activity.execution_command(ROOT, route, {})
                 self.assertEqual(major == 2, "--standalone" in command)
                 self.assertEqual("openai/gpt-5.5", command[command.index("--model") + 1])
+                self.assertTrue(command[-1].startswith("PROVIDER: openai\n\n"))
                 for flag in ("--continue", "--session", "--fork", "--auto"):
                     self.assertNotIn(flag, command)
 

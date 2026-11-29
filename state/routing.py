@@ -88,6 +88,10 @@ class TaskDefinition:
     classification_source: str
     classification_confidence: str
     classification_reasons: tuple[str, ...]
+    first_gate: str = ""
+    gate_workdir: str = ""
+    expected_evidence: str = ""
+    reference: str = ""
 
 
 def load_policy() -> dict[str, Any]:
@@ -205,6 +209,10 @@ def parse_tasks(path: Path, policy: dict[str, Any] | None = None) -> tuple[dict[
             classification_source=source,
             classification_confidence=confidence,
             classification_reasons=reasons,
+            first_gate=fields.get("first gate", ""),
+            gate_workdir=fields.get("gate workdir", ""),
+            expected_evidence=fields.get("expected evidence", ""),
+            reference=fields.get("reference", ""),
         )
     return tasks, parse_execution_policy(text, policy)
 

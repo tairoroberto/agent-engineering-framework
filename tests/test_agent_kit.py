@@ -451,6 +451,8 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual(agents_after_init.count("<!-- agent-framework:start -->"), 1)
             managed = root / ".agent-managed/agent-engineering-framework"
             self.assertTrue((managed / "skills/engineering-protocol/SKILL.md").is_file())
+            for asset in ("core/communication.md", "core/exploration.md", "skills/diagrams/SKILL.md"):
+                self.assertEqual((FRAMEWORK / asset).read_bytes(), (managed / asset).read_bytes())
             for workflow in ("continue", "feature", "review"):
                 self.assertTrue((managed / "workflows" / f"{workflow}.md").is_file())
                 command = root / ".opencode" / "commands" / f"{workflow}.md"
@@ -1119,7 +1121,9 @@ class AgentKitTest(unittest.TestCase):
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text(
-                "### T1: correct the field validation\n**Complexity**: LOW\n**Risk**: LOW\n**Where**: `lib/field.py`\n",
+                "### T1: correct the field validation\n**Complexity**: LOW\n**Risk**: LOW\n**Where**: `lib/field.py`\n"
+                "**First Gate**: python -m unittest TestFields\n**Gate Workdir**: lib\n"
+                "**Expected Evidence**: Invalid input fails\n**Reference**: lib/test_fields.py\n",
                 encoding="utf-8",
             )
             source = root / "lib" / "field.py"
@@ -1132,6 +1136,19 @@ class AgentKitTest(unittest.TestCase):
                 root, "continue", "T1", "--harness", "opencode", "--provider", "opencode", "--propose", "--json",
             ).stdout)
             plan = json.loads(self.run_cli(root, "continue", "--approve", proposal["proposalId"], "--json").stdout)
+            expected = {
+                "command": "python -m unittest TestFields", "workdir": "lib",
+                "expectedEvidence": "Invalid input fails", "reference": "lib/test_fields.py",
+            }
+            self.assertEqual(expected, proposal["contextCapsule"]["firstGate"])
+            initial = json.loads(self.run_cli(
+                root, "dispatch", "run", "--plan", plan["planId"], "--role", "developer", "--dry-run", "--json",
+            ).stdout)
+            self.assertEqual(expected, initial["capsule"]["firstGate"])
+            self.assertEqual("orchestrator", initial["capsule"]["canonicalStateOwner"])
+            role_prompt = (root / ".opencode" / "agents" / "developer.md").read_text(encoding="utf-8")
+            self.assertIn("serena_execute_shell_command: deny", role_prompt)
+            self.assertIn("without retrying through another tool", role_prompt)
             state = {"tasks": {"T1": {"convergence": {"reviewFindings": [
                 {"severity": "MAJOR", "file": "lib/field.py:1", "issue": "required validation missing"}
             ]}}}}
@@ -1144,8 +1161,23 @@ class AgentKitTest(unittest.TestCase):
             self.assertTrue(rendered["launch"]["freshSession"])
             self.assertNotIn("--continue", rendered["launch"]["command"])
             self.assertNotIn("--fork", rendered["launch"]["command"])
+            self.assertNotIn("firstGate", rendered["capsule"])
             self.assertEqual("MAJOR", rendered["capsule"]["reviewFindings"][0]["severity"])
             self.assertIn("value = 1", rendered["capsule"]["partialChanges"])
+
+    def test_dispatch_observe_opencode_prints_only_advisory_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            export = root / "session.json"
+            original = json.dumps({"info": {}, "messages": [{"type": "assistant", "content": [{
+                "type": "tool", "name": "read", "state": {"input": {"path": "private.txt"}},
+            }]}]})
+            export.write_text(original, encoding="utf-8")
+            result = self.run_cli(root, "dispatch", "observe-opencode", str(export))
+            self.assertEqual(1, json.loads(result.stdout)["discoveryCalls"])
+            self.assertNotIn("private.txt", result.stdout)
+            self.assertEqual(original, export.read_text(encoding="utf-8"))
+            self.assertEqual([export], list(root.iterdir()))
 
     def test_dispatch_run_retries_quota_and_rejects_effective_model_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -1173,6 +1205,25 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual("DispatchCompleted", result["kind"])
             self.assertEqual(2, len(result["attempts"]))
             self.assertNotIn("capacity-waits", "\n".join(path.as_posix() for path in root.rglob("*")))
+
+            events = [
+                {"type": "step_start", "timestamp": 1000},
+                {"type": "tool_use", "part": {"type": "tool", "tool": "shell", "state": {
+                    "input": {"command": "rtk flutter test"}, "time": {"start": 1250},
+                }}},
+                {"type": "text", "part": {"text": "STATUS: PASS\nGATES: scoped test passed"}},
+            ]
+            self.write_fake_executable(
+                fake_bin, "opencode",
+                "printf '%s\\n' " + " ".join(f"'{json.dumps(event)}'" for event in events) + "\n",
+            )
+            reported = json.loads(self.run_cli(
+                root, "dispatch", "run", "--plan", plan["planId"], "--role", "developer", "--json", env=env,
+            ).stdout)
+            self.assertEqual("scoped test passed", reported["developerReport"]["GATES"])
+            self.assertNotIn("developerReport", reported["receipt"])
+            self.assertEqual(250, reported["receipt"]["observation"]["timeToFirstTestMs"])
+            self.assertNotIn("rtk flutter test", json.dumps(reported["receipt"]))
 
             self.write_fake_executable(fake_bin, "opencode", 'echo "{\\"model\\":\\"unapproved/model\\"}"\n')
             mismatch = json.loads(self.run_cli(

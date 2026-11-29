@@ -200,7 +200,7 @@ def observe_pre(config: DecisionConfig, task: Any, route: Any = None, current_st
         )
         result, (profile, confidence) = _run(config, context, "pre_execution", request.observation_id)
         history = current_state.get("history", ()) if isinstance(current_state, Mapping) else ()
-        compact_history = [{k: item[k] for k in ("command", "error", "source", "gate", "state", "retry_count") if k in item} for item in history if isinstance(item, Mapping)]
+        compact_history = [{k: item[k] for k in ("command", "error", "source", "gate", "state", "retry_count", "search_fingerprint", "search_useful") if k in item} for item in history if isinstance(item, Mapping)]
         execution = (current_state or {}).get("executionPolicy", {}) if isinstance(current_state, Mapping) else {}
         aliases = {"maxSameGateFailure": "gate_window", "maxNoProgressRounds": "no_progress_window", "maxReviewIterations": "retry_ceiling"}
         values = {aliases.get(k, k): v for k, v in execution.items() if isinstance(v, int) and not isinstance(v, bool) and v > 0}

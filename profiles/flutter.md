@@ -11,6 +11,11 @@ generation or build only for affected contracts, explicit acceptance/project
 requirements or risk. Reuse current evidence and rerun only checks invalidated
 by a fix. `core/verification.md` owns the shared selection rules.
 
+For a scoped Flutter test, start in the owning package with the approved
+command. Check a known `.dart_tool/package_config.json` directly only when
+package resolution is relevant, such as after a missing-config failure.
+Check the declared workspace root before widening the search.
+
 The shared OpenCode QA adapter may execute only the non-mutating formatting check
 `dart format --output=none --set-exit-if-changed`, `flutter analyze`, `flutter test`,
 and Git diff/status diagnostics. It remains unable to edit source, specifications,

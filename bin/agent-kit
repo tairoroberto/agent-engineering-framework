@@ -28,7 +28,7 @@ for _path in (str(FRAMEWORK), str(STATE_DIR)):
     while _path in sys.path:
         sys.path.remove(_path)
 sys.path.insert(0, str(FRAMEWORK))
-from state import opencode_compat
+from state import opencode_compat, opencode_observation
 from state import catalog as model_catalog  # noqa: E402
 from state import activity as activity_runtime  # noqa: E402
 from state import environment as environment_runtime  # noqa: E402
@@ -74,6 +74,13 @@ DIRECT_EXECUTION_GUIDANCE = (
     "Complete related edits, then run only impact-selected or explicitly required checks. "
     "Format changed supported files once when applicable; reuse valid evidence and rerun only checks invalidated by concrete fixes. "
     "Stop after acceptance passes. Recover empty routing classes through the cheapest capable catalog model in the same role family/provider; sync missing adapters once. Preserve role boundaries and approved dispatch contracts."
+)
+
+DEVELOPER_HANDOFF_GUIDANCE = (
+    "Follow `.agent-managed/agent-engineering-framework/core/delegation.md`. "
+    "Start with the declared first evidence and owned paths. "
+    "Return STATUS, CHANGE, GATES, COMMIT, OPEN, one labeled line each. The Orchestrator writes canonical state. "
+    "If an operation is denied, report it without retrying through another tool."
 )
 
 
@@ -184,10 +191,13 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     ".specs/**": deny
     "**/.specs/**": deny
   task: TASK_PERMISSION
+  serena_execute_shell_command: deny
   bash:
     "*": BASH_PERMISSION
     "*state.py*": deny
     "*routing.py*": deny
+    "*python* -c *.specs/*": deny
+    "*agent-kit*dispatch record*": deny
     "git push*": deny
     "git reset*": deny
     "git clean*": deny
@@ -220,6 +230,7 @@ Route: harness=opencode provider={execution_provider} model="{model}" role={reso
 Start only from this fresh dispatch. Do not resume, fork, or request an earlier agent conversation. Load the dispatched role capsule, current project AGENTS.md, and only the relevant shared protocol/profile sections.
 {instructions}
 {provider_guard}
+{DEVELOPER_HANDOFF_GUIDANCE if resolved_base.startswith("developer") else ""}
 {DIRECT_EXECUTION_GUIDANCE}
 Use Caveman handoffs: facts, paths, requirements, commands, results, risks, open items. Do not invent project commands or business rules.
 '''
@@ -234,6 +245,7 @@ sandbox_mode = "{sandbox}"
 developer_instructions = """
 Start only from this fresh dispatch. Do not resume, fork, or request an earlier agent conversation. Load the dispatched role capsule, project AGENTS.md, and only relevant shared protocol/profile sections.
 {instruction}
+{DEVELOPER_HANDOFF_GUIDANCE if role.startswith("developer") else ""}
 {DIRECT_EXECUTION_GUIDANCE}
 Use compact evidence. Never invent project gates, architecture, or domain policy.
 """
@@ -286,6 +298,7 @@ disable-model-invocation: true
 Start only from this fresh dispatch. Do not resume, fork, or request an earlier agent conversation. Load the compact role capsule, project AGENTS.md, and only relevant managed protocol sections.
 Requested effort is `{effort}` in the approved DispatchPlan; Copilot has no portable agent-frontmatter effort field, so verify the effective execution receipt.
 {restriction}
+{DEVELOPER_HANDOFF_GUIDANCE if role.startswith("developer") else ""}
 {DIRECT_EXECUTION_GUIDANCE}
 Return facts, paths, commands, results, risks, and open items. Never persist reasoning or transcripts.
 '''
@@ -305,6 +318,7 @@ tools: {tools}
 
 Start only from this fresh dispatch. Do not resume, fork, or request an earlier agent conversation. Load the compact role capsule, project AGENTS.md, and only relevant managed protocol sections.
 {restriction}
+{DEVELOPER_HANDOFF_GUIDANCE if role.startswith("developer") else ""}
 {DIRECT_EXECUTION_GUIDANCE}
 Return compact evidence without transcripts or hidden reasoning.
 '''
@@ -2726,7 +2740,9 @@ def command_dispatch(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     os.environ["AGENT_FRAMEWORK_CONSUMER_ROOT"] = str(root)
     try:
-        if args.dispatch_command == "run":
+        if args.dispatch_command == "observe-opencode":
+            value = opencode_observation.observe_export(activity_runtime.read_json(Path(args.export), "OpenCode session export"))
+        elif args.dispatch_command == "run":
             value = activity_runtime.run_dispatch(root, args.plan, args.role, dry_run=args.dry_run, timeout=args.timeout)
         elif args.dispatch_command == "next-fallback":
             failure = {"kind": args.failure_kind, "scope": "model"} if args.failure_kind else None
@@ -2741,7 +2757,7 @@ def command_dispatch(args: argparse.Namespace) -> None:
             )
     except ValueError as error:
         fail(str(error))
-    if args.json:
+    if args.dispatch_command == "observe-opencode" or args.json:
         print(json.dumps(value, indent=2, sort_keys=True))
     elif args.dispatch_command == "next-fallback":
         if value["kind"] == "ApprovedFallback":
@@ -2750,6 +2766,8 @@ def command_dispatch(args: argparse.Namespace) -> None:
             print(f"WAITING_FOR_CAPACITY: role={args.role} plan={args.plan}")
     elif args.dispatch_command == "run":
         print(f"DISPATCH: {value['kind']} role={args.role} plan={args.plan}")
+        for label, fact in value.get("developerReport", {}).items():
+            print(f"{label}: {fact}")
     else:
         print(f"DISPATCH_RECEIPT: {args.plan} {args.role} {args.result}")
 
@@ -2951,6 +2969,8 @@ def main() -> None:
     dispatch_run.add_argument("--dry-run", action="store_true", help="render a guaranteed fresh-session launch without executing it")
     dispatch_run.add_argument("--timeout", type=int, default=600)
     dispatch_run.add_argument("--json", action="store_true")
+    dispatch_observe = dispatch_sub.add_parser("observe-opencode", help="summarize a local OpenCode session export without retaining payloads")
+    dispatch_observe.add_argument("export")
     dispatch.set_defaults(func=command_dispatch)
     usage = sub.add_parser("usage")
     usage_sub = usage.add_subparsers(dest="usage_command", required=True)

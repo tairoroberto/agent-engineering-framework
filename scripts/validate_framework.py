@@ -11,15 +11,16 @@ IGNORED_POLICY_DIRS = {"__pycache__", ".cache", ".mypy_cache", ".pytest_cache", 
 IGNORED_POLICY_SUFFIXES = {".pyc", ".pyo", ".so", ".dylib", ".dll"}
 IGNORED_POLICY_FILES = {".DS_Store"}
 REQUIRED = {
-    "core": ["principles.md", "orchestration.md", "delegation.md", "handoff.md", "verification.md", "memory.md", "caveman.md", "security.md"],
+    "core": ["communication.md", "exploration.md", "principles.md", "orchestration.md", "delegation.md", "handoff.md", "verification.md", "memory.md", "caveman.md", "security.md"],
     "agents": ["orchestrator.md", "explorer.md", "implementer.md", "reviewer.md", "verifier.md"],
     "harness": ["codex.md", "opencode.md", "copilot.md", "claude.md"],
     "scripts": ["validate_opencode.py"],
     "profiles": ["generic.md", "flutter.md", "laravel.md", "kotlin-multiplatform.md"],
     "templates": ["agent-framework.toml", "agents-managed-block.md", "ai-memory.toml"],
     "docs": ["model-routing-and-installation.md", "guia-de-uso.md", "opencode-compatibility.md"],
-    "state": ["README.md", "schema.json", "state.py", "routing.py", "catalog.py", "activity.py", "environment.py", "validate_state.py", "decision.py", "decision_providers.py", "decision_policy.py", "loop_detector.py", "decision_audit.py", "decision_jev.py", "decision_shadow.py", "opencode_compat.py"],
+    "state": ["README.md", "schema.json", "state.py", "routing.py", "catalog.py", "activity.py", "environment.py", "validate_state.py", "decision.py", "decision_providers.py", "decision_policy.py", "loop_detector.py", "decision_audit.py", "decision_jev.py", "decision_shadow.py", "opencode_compat.py", "opencode_observation.py"],
     "workflows": ["manifest.toml", "continue.md", "feature.md", "review.md"],
+    "skills/diagrams": ["SKILL.md"],
     "skills/engineering-protocol": ["SKILL.md", "references/routing-policy.json"],
     "tests": [
         "test_agent_kit.py",

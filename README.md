@@ -172,7 +172,19 @@ changed supported files once when applicable. Reuse current evidence, batch
 concrete fixes, rerun only invalidated checks, and stop after acceptance passes.
 
 Developer Closure proves technical readiness, not review approval. The
-Developer records compact evidence for the selected gates before review.
+Developer returns compact evidence for the selected gates before review. For
+delegated work the Orchestrator records the gates and closure in canonical state.
+
+The optional `**First Gate**`, `**Gate Workdir**`, `**Expected Evidence**`,
+and `**Reference**` task fields carry the first command, project-relative
+working directory, intended result, and local example into the initial
+Developer capsule. The framework passes them as project guidance.
+
+`agent-kit dispatch observe-opencode <session-export.json>` reports tool calls,
+repeated lookups, visible permission denials, observed tokens, and time to the
+first recognized test when timestamps are available. CLI-managed OpenCode
+dispatches add available counts to their receipt. Counts reflect events exposed
+by the harness and are advisory. The observer keeps no commands, paths, or logs.
 Reviewer remains read-only and returns one `BLOCKER`/`MAJOR`/`MINOR` batch. QA remains
 non-mutating and is dispatched only when risk, task gates, project policy, or
 acceptance requires it.
@@ -214,3 +226,9 @@ Run `agent-kit doctor` for project installation integrity. Run `agent-kit env --
 ## Upgrades and teams
 
 Commit consumer-managed files in project. A teammate clones project plus a compatible framework release, then runs `agent-kit doctor`. Projects declare `framework_version = "1"`; incompatible majors fail doctor. Future packaging can retain this contract.
+
+Communication uses [STE-inspired clarity](core/communication.md) before Caveman
+compression. [Exploration](core/exploration.md) uses soft evidence-driven budgets
+and the existing loop detector. [Mermaid](skills/diagrams/SKILL.md) loads only when
+relationships benefit from a diagram. See the [evaluation procedure](docs/communication-evaluation.md)
+for measuring outcomes and usage without assuming token savings.

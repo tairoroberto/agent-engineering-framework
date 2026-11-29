@@ -62,6 +62,20 @@ class LoopDetectorTest(unittest.TestCase):
         history = [{"state": "a"}, {"state": None}, {"state": "a"}, {"state": 2}]
         self.assertNotIn("oscillation", LoopDetector().evaluate(history).signals)
 
+    def test_unsuccessful_search_boundary_and_resets(self):
+        miss = {"search_fingerprint": "hash-a", "search_useful": False}
+        detector = LoopDetector()
+        self.assertEqual(("repeated_search",), detector.evaluate([miss, miss]).signals)
+        self.assertFalse(detector.evaluate([miss]).looping)
+        for reset in ({}, {"search_fingerprint": "hash-b", "search_useful": False},
+                      {"search_fingerprint": "hash-a", "search_useful": True},
+                      {"search_fingerprint": "hash-a", "search_useful": 0},
+                      {"search_fingerprint": "", "search_useful": False}):
+            self.assertNotIn("repeated_search", detector.evaluate([miss, reset, miss]).signals)
+        self.assertNotIn("repeated_search", detector.evaluate([miss] * 2, LoopLimits(search_window=3)).signals)
+        self.assertIn("repeated_search", detector.evaluate([miss] * 3, LoopLimits(search_window=3)).signals)
+        self.assertNotIn("repeated_search", detector.evaluate([miss] * 3, LoopLimits(search_window=0)).signals)
+
     def test_each_signal_has_negative_and_finite_window_boundary(self):
         cases = (
             ("retry_ceiling", [{"retry_count": 2}], [{"retry_count": 3}], LoopLimits(retry_ceiling=3)),

@@ -55,6 +55,8 @@ def verify_agents(agents: dict, expected: dict, major: int) -> None:
                 raise ValueError(f"external-directory boundary missing: {name}")
             if name != "orchestrator" and permission.get("task") != "deny":
                 raise ValueError(f"child delegation boundary missing: {name}")
+            if name.startswith("developer") and permission.get("serena_execute_shell_command") != "deny":
+                raise ValueError(f"alternate shell boundary missing: {name}")
             if name.startswith(("reviewer", "qa")) and permission.get("edit") != "deny":
                 raise ValueError(f"read-only boundary missing: {name}")
         else:
@@ -62,6 +64,8 @@ def verify_agents(agents: dict, expected: dict, major: int) -> None:
             checks = [("external_directory", "ask")]
             if name != "orchestrator":
                 checks.append(("subagent", "deny"))
+            if name.startswith("developer"):
+                checks.append(("serena_execute_shell_command", "deny"))
             if name.startswith(("reviewer", "qa")):
                 checks.extend((("edit", "deny"), ("*", "deny")))
             for action, effect in checks:

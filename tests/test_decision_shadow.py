@@ -81,6 +81,24 @@ class DecisionShadowTests(unittest.TestCase):
                 text = json.dumps(record)
                 for marker in ("Authorization", "SENTINEL_API_KEY", "raw-request", "raw-response", "probabilities", "legend", "remote failure text"):
                     self.assertNotIn(marker, text)
+    def test_repeated_search_is_advisory_in_shadow(self):
+        config = DecisionConfig.from_manifest({"decision": {"enabled": True, "providers": ["deterministic-safe"]}})
+        from state.decision_audit import DecisionAudit
+        miss = {"search_fingerprint": "hash-a", "search_useful": False}
+        route = {"provider": "openai", "class": {"complexity": "LOW"}, "gates": ["tests"]}
+        with tempfile.TemporaryDirectory() as directory:
+            audit = DecisionAudit(directory, "audit.jsonl")
+            for history, expected in (([miss], False), ([miss, miss], True),
+                                      ([miss, {**miss, "search_useful": True}], False)):
+                record = observe_pre(config, {"id": "search-test", "objective": "bounded search"},
+                                     route, {"history": history}, audit=audit)
+                self.assertEqual(expected, "convergence-stop" in record["policyRecommendation"]["reasonCodes"])
+                if expected:
+                    self.assertTrue(record["policyRecommendation"]["stopOrEscalate"])
+                self.assertEqual(route["gates"], record["authoritativeDecision"]["gates"])
+                self.assertEqual("openai", record["authoritativeDecision"]["provider"])
+            self.assertNotIn("hash-a", (Path(directory) / "audit.jsonl").read_text())
+
     def test_missing_or_disabled_returns_before_observation(self):
         self.assertIsNone(observe_pre(DecisionConfig(), {"objective": "secret"}))
 

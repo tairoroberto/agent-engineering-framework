@@ -21,10 +21,11 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import catalog, routing, opencode_compat
+    from . import catalog, routing, opencode_compat, opencode_observation
     from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
 except ImportError:
     import opencode_compat
+    import opencode_observation
     import catalog
     import routing
     from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
@@ -49,6 +50,7 @@ TASK_HEADER_TEMPLATE = r"^###\s+{task}:"
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 SAFE_RESULT = {"PASS", "FAIL", "DONE", "BLOCKED", "ESCALATED", "CANCELLED"}
 AVAILABILITY_KINDS = {"quota", "rate_limit", "model_unavailable", "context_window"}
+DEVELOPER_RETURN_FIELDS = ("STATUS", "CHANGE", "GATES", "COMMIT", "OPEN")
 
 
 def now() -> str:
@@ -561,6 +563,8 @@ def create_proposal(
             "gates": route.get("verify", []),
             "developerClosure": closure,
         }
+        if not closure and not convergence.get("reviewFindings") and (first_gate := first_gate_context(selected_task)):
+            capsule["firstGate"] = first_gate
     else:
         route = generic_route(target)
         capsule = {
@@ -697,6 +701,11 @@ def bounded_context_capsule(capsule: dict[str, Any], role: str) -> dict[str, Any
     compact = dict(capsule)
     compact["budget"] = budget
     compact["artifactReferences"] = [".specs/features/<feature>/state.json", "Developer Closure", "GateReceipt"]
+    if role == "developer":
+        compact["canonicalStateOwner"] = "orchestrator"
+        compact["developerReturn"] = list(DEVELOPER_RETURN_FIELDS)
+    else:
+        compact.pop("firstGate", None)
     failures = compact.get("knownFailures")
     if isinstance(failures, list):
         compact["knownFailures"] = [compress_tool_output(str(value), limit=600) for value in failures[:3]]
@@ -705,6 +714,15 @@ def bounded_context_capsule(capsule: dict[str, Any], role: str) -> dict[str, Any
         if isinstance(value, list):
             compact[key] = value[:12]
     return compact
+
+
+def first_gate_context(task: routing.TaskDefinition) -> dict[str, str]:
+    """Carry declared evidence without inventing or executing a command."""
+    fields = {
+        "command": task.first_gate, "workdir": task.gate_workdir,
+        "expectedEvidence": task.expected_evidence, "reference": task.reference,
+    }
+    return {key: value for key, value in fields.items() if value}
 
 
 def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict[str, Any]:
@@ -741,18 +759,21 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
         findings = convergence.get("reviewFindings", []) if isinstance(convergence, dict) else []
         if role == "developer" and isinstance(findings, list):
             capsule["reviewFindings"] = findings[:12]
+        if role == "developer" and not closure and not findings and (first_gate := first_gate_context(task)):
+            capsule["firstGate"] = first_gate
         handoff = state.get("handoff") if isinstance(state.get("handoff"), dict) else {}
         if handoff:
             capsule["decisions"] = [str(handoff.get("ads", ""))] if handoff.get("ads") else []
-    try:
-        diff = subprocess.run(
-            ["git", "diff", "--no-ext-diff", "--", *capsule["paths"]], cwd=root,
-            text=True, capture_output=True, timeout=10, check=False,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        diff = ""
-    if diff:
-        capsule["partialChanges"] = compress_tool_output(diff, limit=1200)
+    if capsule["paths"]:
+        try:
+            diff = subprocess.run(
+                ["git", "diff", "--no-ext-diff", "--", *capsule["paths"]], cwd=root,
+                text=True, capture_output=True, timeout=10, check=False,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            diff = ""
+        if diff:
+            capsule["partialChanges"] = compress_tool_output(diff, limit=1200)
     return bounded_context_capsule(capsule, role)
 
 
@@ -953,6 +974,7 @@ def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]
         raise ValueError(f"HARNESS_UNAVAILABLE: {harness} executable was not found")
     if harness == "opencode":
         standalone = ["--standalone"] if opencode_compat.installed_major(root) == 2 else []
+        payload = f"PROVIDER: {route['provider']}\n\n{payload}"
         return [binary, "run", *standalone, "--format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "codex":
         return [binary, "exec", "--json", "--model", route["model"], payload]
@@ -961,6 +983,18 @@ def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]
     if harness == "copilot":
         return [binary, "--prompt", payload, "--agent", route["agent"], "--model", route["model"], "--output-format", "json"]
     raise ValueError(f"HARNESS_UNSUPPORTED: {harness}")
+
+
+def developer_report(reply: str) -> dict[str, str]:
+    """Expose only compact report fields to the caller, never to the receipt."""
+    report = {}
+    for line in reply.splitlines():
+        label, _, value = line.strip().partition(":")
+        value = value.strip()
+        if (label in DEVELOPER_RETURN_FIELDS and 0 < len(value) <= 600
+                and not routing.state_tool.contains_credential(value)):
+            report[label] = value
+    return report
 
 
 def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, timeout: int = 600) -> dict[str, Any]:
@@ -987,7 +1021,11 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
             output = "execution timeout"
             completed = None
         failure = classify_availability_failure(output)
-        attempts.append({"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"})
+        attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
+        observation, reply = opencode_observation.observe_output(completed.stdout) if completed is not None and route["harness"] == "opencode" else (None, "")
+        if observation is not None:
+            attempt["observation"] = observation
+        attempts.append(attempt)
         if failure:
             fallback = next_fallback(root, plan_id, role, route["model"], failure=failure)
             if fallback["kind"] == "ApprovedFallback":
@@ -1003,11 +1041,15 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
         receipt = record_receipt(
             root, plan_id, role, "DONE", effective_model or route["model"],
             None, None, None, None, [], effective_harness=route["harness"],
+            observation=observation,
         )
         wait_path = root / WAITS / f"{plan_id}-{role}.json"
         if wait_path.exists():
             wait_path.unlink()
-        return {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model or route["model"], "receipt": receipt, "result": "DONE"}
+        result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model or route["model"], "receipt": receipt, "result": "DONE"}
+        if role == "developer" and (report := developer_report(reply)):
+            result["developerReport"] = report
+        return result
 
 
 def pending_capacity(root: Path, target: str) -> dict[str, Any] | None:
@@ -1037,6 +1079,7 @@ def record_receipt(
     effective_harness: str | None = None,
     manifest: dict[str, Any] | None = None,
     correlation_id: str | None = None,
+    observation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     plan = load_plan(root, plan_id, allow_state_change=True)
     manifest = manifest if manifest is not None else load_project_manifest(root)
@@ -1097,6 +1140,7 @@ def record_receipt(
         "result": result,
         "gates": gates,
         "modelMismatch": effective_model != contract["model"],
+        "observation": observation,
         "at": now(),
     }
     compact = {key: value for key, value in receipt.items() if value is not None}

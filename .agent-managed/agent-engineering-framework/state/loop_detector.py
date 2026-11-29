@@ -18,6 +18,7 @@ class LoopLimits:
     gate_window: int = 3
     no_progress_window: int = 3
     oscillation_window: int = 3
+    search_window: int = 2
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class LoopDetector:
         "unchanged_source",
         "oscillation",
         "repeated_gate",
+        "repeated_search",
     )
 
     def evaluate(self, history: Iterable[Mapping[str, Any]], limits: LoopLimits | None = None) -> LoopFinding:
@@ -79,6 +81,15 @@ class LoopDetector:
             window = states[-limits.oscillation_window:]
             if any(left == right and left != middle for left, middle, right in zip(window, window[1:], window[2:])):
                 signals.append("oscillation")
+
+        window = limits.search_window
+        if window > 0 and len(entries) >= window:
+            recent = entries[-window:]
+            fingerprints = [entry.get("search_fingerprint") for entry in recent]
+            if (all(isinstance(value, str) and value.strip() for value in fingerprints)
+                    and _repeated(fingerprints)
+                    and all(entry.get("search_useful") is False for entry in recent)):
+                signals.append("repeated_search")
 
         advisory = _advisory_progress(entries)
         return LoopFinding(bool(signals), tuple(signal for signal in self.SIGNALS if signal in signals), advisory)

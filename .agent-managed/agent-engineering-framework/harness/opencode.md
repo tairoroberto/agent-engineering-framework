@@ -11,6 +11,9 @@ V2-only syntax while V1 consumes them. See `docs/opencode-compatibility.md`.
 
 V1 delegation/shell tools are `task`/`bash`; V2 uses `subagent`/`shell`.
 Preserve route/provider contracts and role boundaries regardless of tool name.
+The Developer adapter denies Serena's shell executor; project integrations
+should preserve the same ownership for other MCP executors. Role instructions
+apply equally to native tools, MCP and Code Mode.
 Use explicit `external_directory: ask` in legacy agent permissions to preserve
 the workspace boundary on V2. V2 has no LSP runtime; project gates supply
 analysis/typecheck/compiler evidence.

@@ -369,13 +369,46 @@ def opencode_extra_candidates(
     static_routing: dict,
     extra_models: list[dict],
 ) -> tuple[dict, list[tuple]]:
-    """Append discovered-provider candidates to a parsed static routing map.
+    """Bind live discovered models without discarding curated static routes.
 
-    Returns the extended map plus role files to generate as
-    (agent, base_role, mode, model, readonly, provider). Models whose
-    provider is statically covered, or already listed, are skipped so legacy
-    output stays byte-identical when no extras apply.
+    Preserves live static candidates and their relative model order per class.
+    For providers observed in the live catalog, removes only candidates whose
+    model IDs are no longer available for that provider; unobserved providers
+    are kept intact. New available candidates are appended at the end of each
+    class they qualify for. Capability floors and role families stay unchanged.
     """
+    usable: list[tuple[str, dict]] = []
+    for item in (extra_models or []):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            continue
+        provider = str(item.get("provider") or "")
+        if provider:
+            usable.append((provider, item))
+    observed_providers = {provider for provider, _item in usable}
+    available_by_provider: dict[str, set[str]] = {}
+    for provider, item in usable:
+        if item.get("available", True):
+            available_by_provider.setdefault(provider, set()).add(item["id"])
+
+    for family in ("modelClasses", "reviewClasses", "qaClasses"):
+        entries = static_routing.get(family)
+        if not isinstance(entries, dict):
+            continue
+        for class_name, value in entries.items():
+            if not isinstance(value, dict) or not isinstance(value.get("candidates"), list):
+                continue
+            kept: list[dict] = []
+            for option in value["candidates"]:
+                if not isinstance(option, dict):
+                    continue
+                provider = option.get("provider")
+                model = option.get("model")
+                if provider in observed_providers and isinstance(model, str):
+                    if model not in available_by_provider.get(str(provider), set()):
+                        continue
+                kept.append(option)
+            value["candidates"] = kept
+
     known = {
         (option.get("provider"), option.get("model"))
         for family in ("modelClasses", "reviewClasses", "qaClasses")
@@ -385,13 +418,47 @@ def opencode_extra_candidates(
         for option in (value.get("candidates") if isinstance(value.get("candidates"), list) else [value])
         if isinstance(option, dict)
     }
-    assignments: dict[tuple[str, str, bool, str], list[dict]] = {}
-    for item in extra_models:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+
+    # A discovered model must never reuse a curated static role profile: its
+    # routing candidate would then point at a file bound to another model.
+    # Each appended candidate gets a deterministic profile name derived from
+    # its base role, provider and model ID.
+    profile_owners: dict[str, tuple[str, str]] = {}
+    for family in ("modelClasses", "reviewClasses", "qaClasses"):
+        entries = static_routing.get(family)
+        if not isinstance(entries, dict):
             continue
-        provider = str(item.get("provider") or "")
+        for value in entries.values():
+            if not isinstance(value, dict) or not isinstance(value.get("candidates"), list):
+                continue
+            for option in value["candidates"]:
+                if isinstance(option, dict) and isinstance(option.get("agent"), str):
+                    profile_owners.setdefault(
+                        option["agent"], (str(option.get("provider")), str(option.get("model")))
+                    )
+
+    def profile_name(base_role: str, provider: str, model: str) -> str:
+        owner_key = (provider, model)
+        base = f"{base_role}-{provider}"
+        owner = profile_owners.get(base)
+        if owner is None or owner == owner_key:
+            profile_owners[base] = owner_key
+            return base
+        digest = hashlib.sha256(f"{provider}\0{model}".encode("utf-8")).hexdigest()
+        for length in (10, 16, 24, 32, 64):
+            name = f"{base}-{digest[:length]}"
+            owner = profile_owners.get(name)
+            if owner is None or owner == owner_key:
+                profile_owners[name] = owner_key
+                return name
+        return f"{base}-{digest}"
+
+    profiles: dict[str, tuple[str, bool, str, str]] = {}
+    for provider, item in usable:
+        if not item.get("available", True):
+            continue
         model = item["id"]
-        if not provider or provider in OPENCODE_STATIC_PROVIDERS or (provider, model) in known:
+        if (provider, model) in known:
             continue
         classes = [value for value in (item.get("classes") or []) if isinstance(value, str)]
         targets = [
@@ -399,16 +466,11 @@ def opencode_extra_candidates(
             for class_name in classes
             if (family, class_name) in OPENCODE_EXTRA_AGENT_ROLES
         ]
-        # A stronger model can serve a cheaper task. Fill every supported lower
-        # floor so a provider with no economy-labelled model remains usable.
         rank = max((OPENCODE_CLASS_RANK.index(value) for value in classes if value in OPENCODE_CLASS_RANK), default=-1)
         for class_name in OPENCODE_CLASS_RANK[:rank + 1]:
             target = ("modelClasses", class_name)
             if target not in targets:
                 targets.append(target)
-        # Every discovered model is also a review/QA candidate: capability
-        # floors (not candidacy) decide eligibility, so reviewer and QA
-        # planes always have a provider-local pool to filter.
         for extra in (("reviewClasses", "independent-reviewer"), ("reviewClasses", "specialist-review"), ("qaClasses", "qa-basic"), ("qaClasses", "qa-targeted"), ("qaClasses", "qa-adversarial")):
             if extra not in targets:
                 targets.append(extra)
@@ -416,27 +478,19 @@ def opencode_extra_candidates(
             targets = [("modelClasses", "balanced-coding")]
         for family, class_name in targets:
             base_role, readonly = OPENCODE_EXTRA_AGENT_ROLES[(family, class_name)]
-            agent = f"{base_role}-{provider}"
+            agent = profile_name(base_role, provider, model)
             entry = static_routing.setdefault(family, {}).setdefault(class_name, {})
             candidates = entry.setdefault("candidates", [])
             if isinstance(candidates, list) and not any(
                 isinstance(option, dict) and option.get("model") == model for option in candidates
             ):
                 candidates.append({"agent": agent, "model": model, "provider": provider})
-            assignments.setdefault((agent, base_role, readonly, provider), []).append(item)
+            profiles[agent] = (base_role, readonly, provider, model)
+
     roles: list[tuple] = []
-    for (agent, base_role, readonly, provider), items in sorted(assignments.items()):
-        ranked = sorted(
-            items,
-            key=lambda item: max(
-                [OPENCODE_CLASS_RANK.index(value) for value in (item.get("classes") or []) if value in OPENCODE_CLASS_RANK],
-                default=-1,
-            ),
-            reverse=True,
-        )
-        representative = ranked[0]["id"]
+    for agent, (base_role, readonly, provider, model) in sorted(profiles.items()):
         mode = "primary" if base_role == "orchestrator" else "subagent"
-        roles.append((agent, base_role, mode, representative, readonly, provider))
+        roles.append((agent, base_role, mode, model, readonly, provider))
     return static_routing, roles
 
 
@@ -488,8 +542,16 @@ def harness_templates(
                 if entry[5] in allowed_providers or entry[0] in ("orchestrator", "planner")
             )
         if extra_models:
+            # Keep a strict provider boundary even if a caller supplies a
+            # broader catalog view than the project policy permits.
+            extras = [
+                value for value in extra_models
+                if allowed_providers is None or (
+                    isinstance(value, dict) and value.get("provider") in allowed_providers
+                )
+            ]
             routing_map = json.loads(templates["routing.json"])
-            routing_map, extra_roles = opencode_extra_candidates(routing_map, extra_models)
+            routing_map, extra_roles = opencode_extra_candidates(routing_map, extras)
             templates["routing.json"] = json.dumps(routing_map) + "\n"
             roles = (*roles, *extra_roles)
         routing_map = json.loads(templates["routing.json"])
@@ -550,16 +612,20 @@ def harness_templates(
 
 
 def adapter_extra_models(harness: str, data: dict, catalog: dict | None) -> list[dict]:
-    """Discovered-provider models missing from the static harness templates.
+    """Live catalog models within the allowed provider boundary.
 
-    Only providers in the manifest `allowed` list that the static templates
-    do not cover (e.g. `copilot` under the `opencode` harness) produce
-    extras. Projects without a `[provider]` block get no extras, so legacy
-    generated output stays byte-identical.
+    A manifest `allowed` list is a hard provider boundary. Legacy projects
+    without a provider block use the harness's statically covered providers,
+    so current built-in models get adapters without a policy edit. Unknown
+    discovered providers never cross that boundary. Unavailable entries are
+    included so observed providers can prune stale static IDs.
     """
     if harness != "opencode" or not isinstance(catalog, dict):
         return []
     allowed = manifest_provider(data).get("allowed")
+    if not allowed and harness in data.get("harnesses", []):
+        # No policy means the providers already present in the static templates.
+        allowed = set(OPENCODE_STATIC_PROVIDERS)
     if not allowed:
         return []
     models = catalog.get("harnesses", {}).get(harness, {}).get("models", [])
@@ -570,8 +636,6 @@ def adapter_extra_models(harness: str, data: dict, catalog: dict | None) -> list
         if isinstance(value, dict)
         and isinstance(value.get("id"), str)
         and value.get("provider") in allowed
-        and value.get("provider") not in OPENCODE_STATIC_PROVIDERS
-        and value.get("available", True)
     ]
 
 
@@ -580,8 +644,7 @@ def adapter_template_options(harness: str, data: dict, catalog: dict | None) -> 
 
     Strict projects with an allowed list get executable routes only for
     those providers (static candidates filtered, discovered providers
-    appended). Legacy projects without a policy get unfiltered templates
-    and no extras.
+    appended). Legacy projects without a policy keep static providers only.
     """
     policy = manifest_provider(data)
     strict_allowed = policy["allowed"] if policy.get("strict") else None
@@ -1352,7 +1415,8 @@ def ensure_model_catalog(root: Path, data: dict, args: argparse.Namespace, *, fo
         except ValueError:
             if reuse:
                 fail("--reuse-model-lock requires a valid lock for every selected harness")
-    discover = bool(getattr(args, "discover_models", False) or sys.stdin.isatty())
+    # An explicit refresh must query the native catalog even without a TTY.
+    discover = bool(refresh or getattr(args, "discover_models", False) or sys.stdin.isatty())
     value = model_catalog.build_catalog(
         root, data["harnesses"], discover=discover,
         providers_hint=catalog_providers_hint(data.get("provider")),
@@ -1439,7 +1503,7 @@ def preflight_reinstall_catalog(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
         if value is None:
-            discover = bool(args.discover_models or sys.stdin.isatty())
+            discover = bool(getattr(args, "refresh_models", False) or args.discover_models or sys.stdin.isatty())
             value = model_catalog.build_catalog(
                 staged, harnesses, discover=discover,
                 providers_hint=catalog_providers_hint(provider_policy),

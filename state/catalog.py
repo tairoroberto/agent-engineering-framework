@@ -501,29 +501,46 @@ def build_catalog(root: Path, harnesses: list[str], *, discover: bool = True, pr
         by_key = {(entry["provider"], entry["id"]): entry for entry in configured}
         discovery_diagnostics: dict = {}
         discovered, discovery_source = discover_models(root, harness, providers_hint=providers_hint, diagnostics=discovery_diagnostics) if discover else ([], None)
+        discovered_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         for item in discovered:
             model = item["id"] if isinstance(item, dict) else str(item)
             provider = item.get("provider", harness) if isinstance(item, dict) else harness
             provider = normalize_provider(provider, harness)
-            key = (provider, model)
-            if key not in by_key:
-                by_key[key] = {
-                    "id": model,
-                    "provider": provider,
-                    "classes": item.get("classes", [classify_model(model)]) if isinstance(item, dict) else [classify_model(model)],
-                    "capabilities": item.get("capabilities", ["coding"]) if isinstance(item, dict) else ["coding"],
-                    "contextWindow": item.get("contextWindow") if isinstance(item, dict) else None,
-                    "reasoningEfforts": item.get("reasoningEfforts", []) if isinstance(item, dict) else [],
-                    "source": discovery_source or "harness",
-                    "available": item.get("available", True) if isinstance(item, dict) else True,
-                    "price": None,
-                    "costUnknown": True,
-                    **descriptor_fields(
-                        classes=item.get("classes", [classify_model(model)]) if isinstance(item, dict) else [classify_model(model)],
-                        capabilities=item.get("capabilities", ["coding"]) if isinstance(item, dict) else ["coding"],
-                        source=discovery_source or "harness",
-                    ),
-                }
+            discovered_by_key[(provider, model)] = item if isinstance(item, dict) else {"id": model, "provider": provider}
+        # Discovery confirms only the providers it actually observed. A failed,
+        # empty, or differently filtered probe must not disable unrelated
+        # configured providers.
+        if discovered_by_key and discovery_source:
+            probed_providers = {provider for provider, _model in discovered_by_key}
+            if providers_hint:
+                probed_providers &= {normalize_provider(value, harness) for value in providers_hint}
+            for key, entry in by_key.items():
+                if key in discovered_by_key:
+                    available = discovered_by_key[key].get("available", True)
+                    if isinstance(available, bool):
+                        entry["available"] = available
+                elif key[0] in probed_providers:
+                    entry["available"] = False
+        for (provider, model), item in discovered_by_key.items():
+            if (provider, model) in by_key:
+                continue
+            by_key[(provider, model)] = {
+                "id": model,
+                "provider": provider,
+                "classes": item.get("classes", [classify_model(model)]),
+                "capabilities": item.get("capabilities", ["coding"]),
+                "contextWindow": item.get("contextWindow"),
+                "reasoningEfforts": item.get("reasoningEfforts", []),
+                "source": discovery_source or "harness",
+                "available": item.get("available", True),
+                "price": None,
+                "costUnknown": True,
+                **descriptor_fields(
+                    classes=item.get("classes", [classify_model(model)]),
+                    capabilities=item.get("capabilities", ["coding"]),
+                    source=discovery_source or "harness",
+                ),
+            }
         models = sorted(by_key.values(), key=lambda item: (item["provider"], item["id"]))
         catalog_harnesses[harness] = {
             **({"discoveryFailure": discovery_diagnostics} if discovery_diagnostics.get("failure") and not discovered else {}),

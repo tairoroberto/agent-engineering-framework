@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -24,6 +25,24 @@ validate_framework = SourceFileLoader(
 
 
 class AgentKitTest(unittest.TestCase):
+    def test_manifest_routing_policy_applies_to_agent_kit_entrypoint(self) -> None:
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(os.environ, {}, clear=False):
+            root = Path(raw) / "consumer"
+            root.mkdir()
+            self.run_cli(root, "init", "--profile", "generic")
+            policy = json.loads((FRAMEWORK / "skills/engineering-protocol/references/routing-policy.json").read_text(encoding="utf-8"))
+            policy["routingStage"] = "PROJECT_OVERRIDE_FIXTURE"
+            policy_path = root / "config/routing-policy.json"
+            policy_path.parent.mkdir()
+            policy_path.write_text(json.dumps(policy), encoding="utf-8")
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text(
+                manifest.read_text(encoding="utf-8") + '\n[routing]\npolicy = "config/routing-policy.json"\n',
+                encoding="utf-8",
+            )
+            agent_kit.parse_manifest(root)
+            self.assertEqual("PROJECT_OVERRIDE_FIXTURE", agent_kit.activity_runtime.routing.load_policy()["routingStage"])
+
     def test_framework_validator_requires_exact_jev_section(self) -> None:
         template = (FRAMEWORK / "templates" / "agent-framework.toml").read_text(encoding="utf-8")
         self.assertEqual([], validate_framework.validate_jev_template(template))
@@ -457,9 +476,14 @@ class AgentKitTest(unittest.TestCase):
                 self.assertTrue((managed / "workflows" / f"{workflow}.md").is_file())
                 command = root / ".opencode" / "commands" / f"{workflow}.md"
                 self.assertIn("agent-framework-command:start", command.read_text(encoding="utf-8"))
+            self.assertIn(
+                "agent-kit status",
+                (root / ".opencode" / "commands" / "status.md").read_text(encoding="utf-8"),
+            )
             self.assertTrue((root / ".opencode" / "opencode.json").is_file())
             self.assertTrue((root / ".opencode" / "gates.md").is_file())
             opencode_routes = json.loads((root / ".opencode" / "routing.json").read_text(encoding="utf-8"))
+            self.assertEqual(agent_kit.ROUTING_POLICY_REFERENCE, opencode_routes["policy"])
             self.assertEqual("developer-low", opencode_routes["modelClasses"]["cost-efficient-coding"]["candidates"][0]["agent"])
             self.assertEqual("reviewer", opencode_routes["reviewClasses"]["independent-reviewer"]["candidates"][0]["agent"])
             opencode_routes = json.loads((root / ".opencode" / "routing.json").read_text(encoding="utf-8"))
@@ -478,7 +502,9 @@ class AgentKitTest(unittest.TestCase):
             self.assertIn("never edit production code", orchestrator)
             planner = (root / ".opencode" / "agents" / "planner.md").read_text(encoding="utf-8")
             self.assertIn('edit:\n    "*": deny\n    ".specs/**": allow', planner)
-            self.assertIn('bash:\n    "*": deny', planner)
+            for denied in ('"**/state.json": deny', '"**/metrics.jsonl": deny', '"**/validation.md": deny'):
+                self.assertIn(denied, planner)
+            self.assertIn('bash:\n    "*": deny\n    "*state.py*": deny\n    "*routing.py*": deny', planner)
             developer = (root / ".opencode" / "agents" / "developer.md").read_text(encoding="utf-8")
             self.assertIn('".specs/**": deny', developer)
             self.assertIn('bash:\n    "*": ask', developer)
@@ -492,6 +518,7 @@ class AgentKitTest(unittest.TestCase):
             self.assertTrue((root / ".codex" / "config.toml").is_file())
             self.assertTrue((root / ".codex" / "agents" / "orchestrator.toml").is_file())
             codex_routes = json.loads((root / ".codex" / "routing.json").read_text(encoding="utf-8"))
+            self.assertEqual(agent_kit.ROUTING_POLICY_REFERENCE, codex_routes["policy"])
             self.assertEqual("developer-medium", codex_routes["modelClasses"]["balanced-coding"]["agent"])
             codex_routes = json.loads((root / ".codex" / "routing.json").read_text(encoding="utf-8"))
             self.assertEqual("developer-medium", codex_routes["modelClasses"]["balanced-coding"]["agent"])
@@ -1300,6 +1327,81 @@ class AgentKitTest(unittest.TestCase):
             custom = json.loads(self.run_cli(root, "tasks", "list", "--json").stdout)
             self.assertEqual(".project-state", custom["statePath"])
             self.assertEqual(["T1", "T3"], [row["task"] for row in custom["tasks"]])
+
+    def test_review_cap_rejects_generic_reentry_but_allows_last_review_round(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "consumer"
+            root.mkdir()
+            source = root / "source.txt"
+            source.write_text("initial\n", encoding="utf-8")
+            feature = root / ".specs/features/review-cap"
+            feature.mkdir(parents=True)
+            (feature / "tasks.md").write_text(
+                "### T1: review cap\n**Complexity**: LOW\n**Risk**: LOW\n**Where**: `source.txt`\n",
+                encoding="utf-8",
+            )
+            self.run_state(root, "new", "review-cap")
+            subprocess.run(["python3", str(ROUTING), "sync", "review-cap"], cwd=root, check=True)
+            self.run_state(root, "set", "review-cap", "executionPolicy.maxReviewIterations", "1")
+            self.run_state(
+                root, "gate", "review-cap", "developer-tests", "PASS",
+                "--task", "T1", "--role", "developer", "--kind", "focused-tests",
+                "--scope", "source.txt", "--command", "python3 fixture.py", "--evidence", "pass",
+            )
+            self.run_state(
+                root, "developer-close", "review-cap", "T1",
+                "--require", "focused-tests", "--scope", "source.txt",
+            )
+
+            # Previous count is limit-1, so review-start may consume final round.
+            self.run_state(root, "review-start", "review-cap", "T1")
+            state = json.loads(self.run_state(root, "get", "review-cap", "--json").stdout)
+            self.assertEqual(1, state["tasks"]["T1"]["reviewIteration"])
+            self.run_state(root, "mark", "review-cap", "T1", "fixing")
+            self.run_state(root, "set", "review-cap", "phase", "fixing")
+
+            path = feature / "state.json"
+            before = path.read_bytes()
+            task_reentry = self.run_state(root, "mark", "review-cap", "T1", "reviewing", check=False)
+            self.assertNotEqual(0, task_reentry.returncode)
+            self.assertIn("reached configured limit 1", task_reentry.stderr)
+            self.assertEqual(before, path.read_bytes())
+            feature_reentry = self.run_state(root, "set", "review-cap", "phase", "reviewing", check=False)
+            self.assertNotEqual(0, feature_reentry.returncode)
+            self.assertIn("reached configured limit 1", feature_reentry.stderr)
+            self.assertEqual(before, path.read_bytes())
+
+            self.run_state(root, "set", "review-cap", "phase", "human_escalation")
+            self.run_state(root, "set", "review-cap", "reviewIteration", "0")
+            self.run_state(root, "set", "review-cap", "tasks.T1.reviewIteration", "0")
+            self.run_state(
+                root, "developer-close", "review-cap", "T1",
+                "--require", "focused-tests", "--scope", "source.txt",
+            )
+            self.run_state(root, "review-start", "review-cap", "T1")
+
+    def test_closed_feature_rejects_gate_until_explicit_reopen(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "consumer"
+            root.mkdir()
+            self.run_state(root, "new", "closed")
+            path = root / ".specs/features/closed/state.json"
+            state = json.loads(path.read_text(encoding="utf-8"))
+            state["phase"] = "ready_for_pr"
+            path.write_text(json.dumps(state), encoding="utf-8")
+            before = path.read_bytes()
+            rejected = self.run_state(
+                root, "gate", "closed", "full", "FAIL",
+                "--command", "python3 fixture.py", "--evidence", "failure", check=False,
+            )
+            self.assertNotEqual(0, rejected.returncode)
+            self.assertIn("explicitly reopened", rejected.stderr)
+            self.assertEqual(before, path.read_bytes())
+            self.run_state(root, "set", "closed", "phase", "fixing")
+            self.run_state(
+                root, "gate", "closed", "full", "FAIL",
+                "--command", "python3 fixture.py", "--evidence", "failure",
+            )
 
     def test_developer_closure_deduplicates_gates_and_converges_review(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

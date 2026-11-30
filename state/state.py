@@ -151,11 +151,28 @@ def default_convergence() -> dict[str, Any]:
     }
 
 
+def configured_classification_defaults() -> tuple[str, str]:
+    policy_path = os.environ.get("AGENT_FRAMEWORK_ROUTING_POLICY")
+    if not policy_path:
+        return "MEDIUM", "MEDIUM"
+    try:
+        policy = json.loads(Path(policy_path).read_text(encoding="utf-8"))
+        defaults = policy["defaults"]
+        complexity = str(defaults["complexity"]).upper()
+        risk = str(defaults["risk"]).upper()
+    except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise SystemExit(f"invalid configured routing policy defaults: {error}") from error
+    if complexity not in COMPLEXITIES or risk not in RISKS:
+        raise SystemExit("invalid configured routing policy classification defaults")
+    return complexity, risk
+
+
 def default_task_state() -> dict[str, Any]:
+    complexity, risk = configured_classification_defaults()
     return {
         "status": "pending",
-        "complexity": "MEDIUM",
-        "risk": "MEDIUM",
+        "complexity": complexity,
+        "risk": risk,
         "agent": None,
         "modelClass": None,
         "parallelEligible": False,
@@ -408,7 +425,7 @@ def review_reentry_error(state: dict[str, Any], previous: dict[str, Any]) -> str
         return None
 
     def exceeds_limit(value: Any) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool) and value > limit
+        return isinstance(value, int) and not isinstance(value, bool) and value >= limit
 
     entering_feature_review = (
         state.get("phase") == "reviewing" and previous.get("phase") != "reviewing"
@@ -417,14 +434,14 @@ def review_reentry_error(state: dict[str, Any], previous: dict[str, Any]) -> str
     current_changed = current_task != previous.get("currentTask")
     assigning_current_review = state.get("phase") == "reviewing" and current_changed
     if entering_feature_review:
-        if exceeds_limit(state.get("reviewIteration")):
+        if exceeds_limit(previous.get("reviewIteration")):
             return f"feature reviewIteration reached configured limit {limit}; enter human_escalation before review reset"
         if isinstance(current_task, str):
-            current = state.get("tasks", {}).get(current_task, {})
+            current = previous.get("tasks", {}).get(current_task, {})
             if isinstance(current, dict) and exceeds_limit(current.get("reviewIteration")):
                 return f"current task {current_task} reviewIteration reached configured limit {limit}; enter human_escalation before review reset"
     elif assigning_current_review and isinstance(current_task, str):
-        current = state.get("tasks", {}).get(current_task, {})
+        current = previous.get("tasks", {}).get(current_task, {})
         if isinstance(current, dict) and exceeds_limit(current.get("reviewIteration")):
             return f"current task {current_task} reviewIteration reached configured limit {limit}; enter human_escalation before review reset"
 
@@ -439,9 +456,9 @@ def review_reentry_error(state: dict[str, Any], previous: dict[str, Any]) -> str
         entering_task_review = task.get("status") == "reviewing" and old.get("status") != "reviewing"
         if not entering_task_review:
             continue
-        if exceeds_limit(state.get("reviewIteration")):
+        if exceeds_limit(previous.get("reviewIteration")):
             return f"feature reviewIteration reached configured limit {limit}; enter human_escalation before review reset"
-        if exceeds_limit(task.get("reviewIteration")):
+        if exceeds_limit(old.get("reviewIteration")):
             return f"task {task_id} reviewIteration reached configured limit {limit}; enter human_escalation before review reset"
     return None
 
@@ -1037,6 +1054,8 @@ def command_gate(feature: str, gate: str, result: str, details: list[str]) -> No
     if not evidence.strip():
         fail("gate evidence must be non-empty")
     state = load(feature)
+    if state.get("phase") == "ready_for_pr":
+        fail("closed feature must be explicitly reopened before recording new gate evidence")
     receipt: dict[str, Any] = {
         "result": result,
         "at": now(),

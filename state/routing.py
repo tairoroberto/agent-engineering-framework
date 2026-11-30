@@ -95,7 +95,9 @@ class TaskDefinition:
 
 
 def load_policy() -> dict[str, Any]:
-    return json.loads((REFERENCE_DIR / "routing-policy.json").read_text(encoding="utf-8"))
+    configured = os.environ.get("AGENT_FRAMEWORK_ROUTING_POLICY")
+    path = Path(configured) if configured else REFERENCE_DIR / "routing-policy.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def csv_values(raw: str) -> tuple[str, ...]:
@@ -267,10 +269,25 @@ def max_model_class(*classes: str) -> str:
 def route_task(task: TaskDefinition, execution: dict[str, Any], policy: dict[str, Any], *, complexity: str | None = None, risk: str | None = None) -> dict[str, Any]:
     complexity = complexity or task.complexity
     risk = risk or task.risk
-    # Complexity and risk choose gates/review depth. They never raise a worker
-    # to a premium model by default; ModelRouter treats capabilities as a
-    # constraint and cost as the optimization target.
-    model_class = MODEL_CLASS_ORDER[0]
+    # Generic policy keeps cheapest-capable selection. Projects with an
+    # approved static policy may declare explicit portable model-class floors.
+    if policy.get("routingStage") == "CHEAPEST_CAPABLE_MODEL":
+        model_class = MODEL_CLASS_ORDER[0]
+    else:
+        requested = [
+            policy["complexityModelClass"][complexity],
+            policy["riskMinimumModelClass"][risk],
+        ]
+        requested.extend(
+            policy.get("capabilityMinimumModelClass", {}).get(value, MODEL_CLASS_ORDER[0])
+            for value in (*task.capabilities, *task.domains)
+        )
+        model_index = max(MODEL_CLASS_ORDER.index(value) for value in requested)
+        budget = policy.get("budgetModes", {}).get(execution["mode"], {})
+        upgrade = budget.get("qualityUpgrade", 0)
+        if isinstance(upgrade, int) and not isinstance(upgrade, bool) and upgrade > 0:
+            model_index = min(model_index + upgrade, len(MODEL_CLASS_ORDER) - 1)
+        model_class = MODEL_CLASS_ORDER[model_index]
     verification = list(policy["riskVerification"][risk])
     if risk in {"HIGH", "CRITICAL"}:
         for capability in (*task.capabilities, *task.domains):

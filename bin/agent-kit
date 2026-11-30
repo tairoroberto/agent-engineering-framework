@@ -43,6 +43,7 @@ MANAGED_REL = Path(".agent-managed/agent-engineering-framework")
 ASSET_DIRS = ("core", "agents", "harness", "profiles", "skills", "state", "workflows", "docs")
 COMMAND_MARKER_START = "<!-- agent-framework-command:start"
 COMMAND_MARKER_END = "<!-- agent-framework-command:end -->"
+ROUTING_POLICY_REFERENCE = ".agent-managed/agent-engineering-framework/skills/engineering-protocol/references/routing-policy.json"
 WORKFLOWS = {
     "continue": "Resume engineering work from current evidence.",
     "feature": "Plan and implement a feature with proportionate engineering rigor.",
@@ -178,9 +179,14 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     "*": deny
     ".specs/**": allow
     "**/.specs/**": allow
+    "**/state.json": deny
+    "**/metrics.jsonl": deny
+    "**/validation.md": deny
   task: deny
   bash:
-    "*": deny'''
+    "*": deny
+    "*state.py*": deny
+    "*routing.py*": deny'''
     else:
         permissions = '''permission:
   read: allow
@@ -267,6 +273,7 @@ def portable_harness_routes(harness: str, default: str, *, strongest: str | None
         return {"agent": agent, "model": model, "reasoningEffort": effort, "provider": harness}
     return {
         "schemaVersion": 1,
+        "policy": ROUTING_POLICY_REFERENCE,
         "modelClasses": {
             "cost-efficient-coding": route("developer-low", cheapest, "low"),
             "balanced-coding": route("developer", default, "low"),
@@ -485,11 +492,15 @@ def harness_templates(
             routing_map, extra_roles = opencode_extra_candidates(routing_map, extra_models)
             templates["routing.json"] = json.dumps(routing_map) + "\n"
             roles = (*roles, *extra_roles)
+        routing_map = json.loads(templates["routing.json"])
+        routing_map["policy"] = ROUTING_POLICY_REFERENCE
+        templates["routing.json"] = json.dumps(routing_map, indent=2) + "\n"
         templates.update({f"agents/{file_role}.md": opencode_agent(file_role, mode, model, readonly, profile=profile, provider=provider, base_role=base_role) for file_role, base_role, mode, model, readonly, provider in roles})
         return templates
     if harness == "codex":
         routes = {
             "schemaVersion": 1,
+            "policy": ROUTING_POLICY_REFERENCE,
             "modelClasses": {
                 "cost-efficient-coding": {"agent": "developer-low", "model": "gpt-5.6-luna", "reasoningEffort": "low", "provider": "openai"},
                 "balanced-coding": {"agent": "developer-medium", "model": "gpt-5.5", "reasoningEffort": "low", "provider": "openai"},
@@ -801,6 +812,21 @@ def parse_manifest(root: Path) -> dict:
             fail("manifest provider.default must be listed in provider.allowed")
     if not isinstance(strict_provider, bool):
         fail("manifest provider.strict must be boolean")
+    previous_manifest_policy = os.environ.pop("AGENT_FRAMEWORK_MANIFEST_ROUTING_POLICY", None)
+    if previous_manifest_policy and os.environ.get("AGENT_FRAMEWORK_ROUTING_POLICY") == previous_manifest_policy:
+        os.environ.pop("AGENT_FRAMEWORK_ROUTING_POLICY", None)
+    routing_settings = data.get("routing", {})
+    if routing_settings:
+        if not isinstance(routing_settings, dict) or not isinstance(routing_settings.get("policy"), str):
+            fail("routing.policy must be a project-relative path string")
+        relative_policy = Path(routing_settings["policy"])
+        if relative_policy.is_absolute() or ".." in relative_policy.parts:
+            fail("routing.policy must stay inside the project")
+        project_policy = (root / relative_policy).resolve()
+        if not project_policy.is_file():
+            fail(f"routing.policy file missing: {relative_policy.as_posix()}")
+        os.environ["AGENT_FRAMEWORK_ROUTING_POLICY"] = str(project_policy)
+        os.environ["AGENT_FRAMEWORK_MANIFEST_ROUTING_POLICY"] = str(project_policy)
     return data
 
 
@@ -1547,6 +1573,21 @@ def managed_codex_prompt(workflow: str, description: str) -> str:
     ))
 
 
+def managed_status_command() -> str:
+    return "\n".join((
+        "---",
+        'description: "Show current framework and project adapter status."',
+        "agent: orchestrator",
+        "---",
+        "",
+        "<!-- agent-framework-command:start workflow=status -->",
+        "Run `agent-kit status` from the current repository and report its read-only result.",
+        "Do not dispatch agents or mutate project state for this status request.",
+        COMMAND_MARKER_END,
+        "",
+    ))
+
+
 def backup_once(root: Path, source: Path, name: str) -> None:
     backup = root / ".agent-managed" / "backups" / name
     backup.parent.mkdir(parents=True, exist_ok=True)
@@ -1582,6 +1623,20 @@ def sync_opencode_commands(root: Path, data: dict, backup: bool, *, force: bool 
             target.write_text(expected, encoding="utf-8")
             changed.append(workflow)
         record[target_relative] = hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    status_target = commands / "status.md"
+    status_relative = status_target.relative_to(root).as_posix()
+    status_expected = managed_status_command()
+    status_current = status_target.read_text(encoding="utf-8") if status_target.exists() else ""
+    status_owned = COMMAND_MARKER_START in status_current and COMMAND_MARKER_END in status_current
+    if status_target.exists() and not status_owned:
+        if not backup and not force:
+            fail(f"refusing to replace unmanaged OpenCode command: {status_target}")
+        backup_once(root, status_target, "opencode-status.md.before-agent-framework")
+    if status_current != status_expected:
+        commands.mkdir(parents=True, exist_ok=True)
+        status_target.write_text(status_expected, encoding="utf-8")
+        changed.append("status")
+    record[status_relative] = hashlib.sha256(status_expected.encode("utf-8")).hexdigest()
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return changed

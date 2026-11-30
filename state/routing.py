@@ -644,6 +644,14 @@ def resolve_mapping_class(
     mapping = load_harness_mapping(harness)
     if family not in {"modelClasses", "reviewClasses", "qaClasses"}:
         raise ValueError(f"unsupported mapping family: {family}")
+    canonical = {
+        "modelClasses": set(MODEL_CLASS_ORDER),
+        "reviewClasses": {"independent-reviewer", "specialist-review"},
+        "qaClasses": {"qa-basic", "qa-targeted", "qa-adversarial"},
+    }
+    valid = canonical[family] | set(mapping.get(family, {}))
+    if class_name not in valid:
+        raise ValueError(f"UNKNOWN_MAPPING_CLASS: {family}.{class_name}; valid classes: {', '.join(sorted(valid))}. Do not refresh the catalog; correct the class name.")
     entry = mapping.get(family, {}).get(class_name)
     if not isinstance(entry, dict):
         entry = {"candidates": []}
@@ -676,7 +684,7 @@ def resolve_mapping_class(
             recovered = True
     if selected is None:
         detail = f" provider={provider}" if provider != "auto" else ""
-        raise ValueError(f"{harness} has no available configured candidate for {family}.{class_name}{detail}")
+        raise ValueError(f"NO_ELIGIBLE_CANDIDATE: {harness} has no available configured candidate for {family}.{class_name}{detail}")
     agent = selected.get("agent")
     if not isinstance(agent, str) or not agent:
         raise ValueError(f"{harness} mapping has no agent for {family}.{class_name}")

@@ -24,3 +24,7 @@ V1 model discovery supports `models --verbose` and provider arguments. V2 uses
 V1 plugins and server API clients require separate V2 migration. MCP presence
 alone proves no lifecycle hook compatibility. Native runtime inspection is
 separate from the offline adapter contract checks performed by `doctor`.
+
+QA scoped diagnostics use `python3 .agent-managed/agent-engineering-framework/state/qa_checks.py diff <relative paths>` or `json <relative paths>` from the owning repository. The helper blocks escaping paths, disables Git external diff/text conversion and treats pathspecs literally. Diff output is bounded and marks truncation; request a smaller boundary when truncated. It does not grant arbitrary Python, shell or Git commands. Adapter authorization still depends on project policy.
+
+Router `UNKNOWN_MAPPING_CLASS` lists valid classes: correct the dispatch rather than syncing catalogs. `NO_ELIGIBLE_CANDIDATE` concerns an existing class after provider/exclusion constraints. Preserve the class and provider in fallback.

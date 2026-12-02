@@ -20,3 +20,5 @@ Dispatch minimum context: goal, rules/paths, owned paths or diff boundary, depen
 Write dispatch instructions under `core/communication.md`: one action per
 sentence, explicit constraints and observable completion criteria. Include the
 exploration question and known evidence; apply `core/exploration.md`.
+
+Dispatch QA with the exact allowed commands, owning working directory and source-bound Developer evidence. Do not require a tool the adapter denies. Preserve the resolved mapping class during fallback; an unknown class is a contract error, not model unavailability.

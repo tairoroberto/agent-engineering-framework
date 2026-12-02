@@ -20,3 +20,5 @@ The shared OpenCode QA adapter may execute only the non-mutating formatting chec
 `dart format --output=none --set-exit-if-changed`, `flutter analyze`, `flutter test`,
 and Git diff/status diagnostics. It remains unable to edit source, specifications,
 state, handoffs, or validation reports. Project-specific gates stay project-owned.
+
+Flutter analyze/test can resolve dependencies and change lockfiles. After Developer dependency preparation, prefer the equivalent --no-pub gate when valid for the project, or use an isolated QA checkout. Record the exact command: --no-pub does not make all Flutter artifacts non-mutating. Reuse existing gates when valid; report prerequisites instead of repairing dependencies from QA.

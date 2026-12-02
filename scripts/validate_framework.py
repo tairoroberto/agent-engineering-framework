@@ -18,7 +18,7 @@ REQUIRED = {
     "profiles": ["generic.md", "flutter.md", "laravel.md", "kotlin-multiplatform.md"],
     "templates": ["agent-framework.toml", "agents-managed-block.md", "ai-memory.toml"],
     "docs": ["model-routing-and-installation.md", "guia-de-uso.md", "opencode-compatibility.md"],
-    "state": ["README.md", "schema.json", "state.py", "routing.py", "catalog.py", "activity.py", "environment.py", "validate_state.py", "decision.py", "decision_providers.py", "decision_policy.py", "loop_detector.py", "decision_audit.py", "decision_jev.py", "decision_shadow.py", "opencode_compat.py", "opencode_observation.py"],
+    "state": ["qa_checks.py", "README.md", "schema.json", "state.py", "routing.py", "catalog.py", "activity.py", "environment.py", "validate_state.py", "decision.py", "decision_providers.py", "decision_policy.py", "loop_detector.py", "decision_audit.py", "decision_jev.py", "decision_shadow.py", "opencode_compat.py", "opencode_observation.py"],
     "workflows": ["manifest.toml", "continue.md", "feature.md", "review.md"],
     "skills/diagrams": ["SKILL.md"],
     "skills/engineering-protocol": ["SKILL.md", "references/routing-policy.json"],

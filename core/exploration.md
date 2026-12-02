@@ -25,3 +25,5 @@ non-search observation resets the streak. Store fingerprints, never raw queries,
 file contents or tool output. Missing or malformed facts do not establish a loop.
 The existing decision shadow consumes this signal as advisory evidence; it does
 not change dispatch authority or bypass required gates.
+
+The Orchestrator collects scope and first useful evidence; the Developer owns deeper diagnosis. Discover exact tool names with bounded results. Never substitute onboarding for an unavailable instructions/manual tool. Once the relevant JSON key is located, inspect its value; do not page through unrelated translations to simulate parsing.

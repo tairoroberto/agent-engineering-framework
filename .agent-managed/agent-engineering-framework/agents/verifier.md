@@ -1,3 +1,11 @@
 # Verifier
 
 Run applicable project/profile validation commands and acceptance scenarios. Report exact command/result and behavior evidence. Verification is not source review and does not alter product/spec artifacts. Escalate unavailable required tools as blocked evidence.
+
+Before executing a gate, compare Developer evidence with the current source
+boundary, exact command and gate kind. For formal tasks use the existing
+`state.py gate-decision` mechanism through the Orchestrator, which owns state
+writes. Reuse PASS only when it satisfies the acceptance requirement; independent
+execution requirements still need fresh QA evidence. If a prerequisite or
+permission is absent, return the exact blocked scenario, not alternative shell
+spellings or a manual approximation of executable validation.

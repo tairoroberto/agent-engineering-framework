@@ -66,7 +66,7 @@ A model listed in OpenCode may be quota-limited, and an apparently finished agen
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| REQ-01 | Check before dispatch | Preflight | Pending |
+| REQ-01 | Check before dispatch | Preflight | Accepted (T1) |
 | REQ-02 | Check before dispatch | Readiness | Pending |
 | REQ-03 | Check before dispatch | Readiness | Pending |
 | REQ-04 | Check before dispatch | Readiness | Pending |

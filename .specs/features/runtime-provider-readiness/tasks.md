@@ -1,9 +1,7 @@
 # Runtime provider readiness tasks
 
 **Design**: [design.md](design.md)
-**Execution protocol**: TLC Execute, with ordinary repo tools and isolated fakes. Sol orchestrates; use provider `opencode` and confirmed free routes for Developer, Reviewer and QA. Resolve each role before dispatch; no silent provider changes. Do not edit consumer or global config.
-
-**Local execution blocker**: The workflow returns `PROVIDER_MISMATCH` for `--provider opencode` (manifest allows only `openai`). Developer, Reviewer and QA resolution each return `NO_ELIGIBLE_CANDIDATE` for the named provider. Restore an authorized free route for this worktree before dispatching T1. No runtime changes or feature tests have been run; baseline `python3 tests/test_environment.py` ran 26 tests and exited 0.
+**Execution protocol**: TLC Execute, with ordinary repo tools and isolated fakes. Sol orchestrates. The operator authorized `--provider openai` for implementation, independent review and QA starting with T1 in this isolated worktree. Use OpenCode as the harness and resolve each role before dispatch. Do not edit or stage consumer, global or worktree-local harness configuration.
 
 ## Test Coverage Matrix
 
@@ -71,7 +69,8 @@ T6 -> T7
 **Tests**: integration
 **Gate**: full
 **First gate**: python3 tests/test_runtime_preflight.py
-**Status**: Blocked — provider policy and route contract
+**Status**: Complete
+**Evidence**: Behavioral RED: two `HARNESS_UNAVAILABLE` errors when preflight ran after command construction. GREEN: 9 preflight and 9 activity tests, exit 0; independent operator repeated both suites via Python 3.14 unittest discovery, 9 + 9, exit 0, with matching source and preflight test hashes. Independent review and QA accepted.
 
 ### T2: Classify synthetic probe readiness and quota cooldowns
 **Where**: `state/runtime_readiness.py`
@@ -151,7 +150,7 @@ T6 -> T7
 **Complexity**: MEDIUM
 **Risk**: MEDIUM
 **Requirement**: REQ-10
-**Done when**: Reports contain reason codes, route, elapsed time and per-check outcomes without request or credentials. Independent pilot demonstrates preflight, readiness, compatible resume and opt-out, or reports a blocker with real evidence. No consumer changes.
+**Done when**: Reports contain reason codes, route, elapsed time and per-check outcomes without request or credentials, including suppression of credential-like executable declarations. Independent pilot demonstrates preflight, readiness, compatible resume and opt-out, or reports a blocker with real evidence. No consumer changes.
 **Tests**: integration
 **Gate**: build
 **First gate**: python3 tests/test_runtime_pilot.py

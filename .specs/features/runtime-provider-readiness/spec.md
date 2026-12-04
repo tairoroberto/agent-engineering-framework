@@ -67,8 +67,8 @@ A model listed in OpenCode may be quota-limited, and an apparently finished agen
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
 | REQ-01 | Check before dispatch | Preflight | Accepted (T1) |
-| REQ-02 | Check before dispatch | Readiness | Pending |
-| REQ-03 | Check before dispatch | Readiness | Pending |
+| REQ-02 | Check before dispatch | Readiness | Probe component accepted (T2); integration pending (T3) |
+| REQ-03 | Check before dispatch | Readiness | Cooldown component accepted (T2); integration pending (T3) |
 | REQ-04 | Check before dispatch | Readiness | Pending |
 | REQ-05 | Local fallback | Ollama | Pending |
 | REQ-06 | Local fallback | Ollama | Pending |

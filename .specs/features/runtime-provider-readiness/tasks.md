@@ -83,7 +83,8 @@ T6 -> T7
 **Tests**: unit
 **Gate**: quick
 **First gate**: python3 tests/test_runtime_readiness.py
-**Status**: Pending
+**Status**: Complete
+**Evidence**: Behavioral RED: 2 same-model isolation failures out of 10; GREEN: 10 passed, exit 0. Independent operator reran the exact suite on Python 3.14 with matching source/test hashes; independent review and QA accepted. The synthetic pilot is component evidence only, not integrated failover.
 
 ### T3: Select a bounded, approved responsive route
 **Where**: `state/activity.py`

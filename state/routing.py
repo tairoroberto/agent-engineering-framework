@@ -65,7 +65,7 @@ HARNESS_MAPPINGS = {
     "copilot": ".github/routing.json",
     "claude": ".claude/routing.json",
 }
-PROVIDERS = ("auto", "openai", "opencode", "openrouter", "copilot", "claude")
+PROVIDERS = ("auto", "openai", "opencode", "openrouter", "copilot", "claude", "jarvix-gateway")
 METRIC_FORBIDDEN = re.compile(
     r"prompt|transcript|conversation|thread|session|reasoning|chain.?of.?thought|secret|credential|api.?key|access.?token|refresh.?token|auth.?token",
     re.IGNORECASE,

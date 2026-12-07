@@ -143,8 +143,11 @@ def apply_metadata_overrides(entries: list[dict[str, Any]], overrides: Any) -> l
     result: list[dict[str, Any]] = []
     for entry in entries:
         updated = dict(entry)
-        key = f"{entry.get('provider')}/{entry.get('id')}"
-        override = overrides.get(key)
+        # Accept framework `provider/model` keys and native harness model IDs
+        # (e.g. OpenCode `github-copilot/<model>` under provider `copilot`).
+        override = overrides.get(f"{entry.get('provider')}/{entry.get('id')}")
+        if not isinstance(override, dict):
+            override = overrides.get(str(entry.get("id")))
         if isinstance(override, dict):
             updated.update({name: value for name, value in override.items() if name in allowed})
             updated["metadataSource"] = "project-override"

@@ -165,6 +165,46 @@ class LiveCatalogTest(unittest.TestCase):
         for name in ("developer-low", "reviewer", "qa-targeted"):
             self.assertIn(f"agents/{name}.md", templates)
 
+    def test_project_model_metadata_orders_reviewer_and_worker_candidates(self) -> None:
+        models = [
+            self.model("github-copilot/a-cheap", "copilot"),
+            self.model("github-copilot/b-plain", "copilot"),
+            self.model("github-copilot/c-strong", "copilot"),
+        ]
+        data = {
+            "harnesses": ["opencode"], "profile": "generic",
+            "provider": {"default": "copilot", "allowed": ["copilot"], "strict": True},
+            "model_metadata": {
+                "github-copilot/c-strong": {"reviewCapability": "high", "costTier": "PREMIUM"},
+                "copilot/github-copilot/a-cheap": {"reviewCapability": "low", "costTier": "ECONOMY"},
+            },
+        }
+        extras = kit.adapter_extra_models("opencode", data, self.catalog(models))
+        self.assertEqual(
+            {"github-copilot/a-cheap", "github-copilot/c-strong"},
+            {item["id"] for item in extras if item.get("metadataSource") == "project-override"},
+        )
+        templates = kit.harness_templates("opencode", extra_models=extras, allowed_providers=["copilot"])
+        routes = json.loads(templates["routing.json"])
+
+        def first(family: str, name: str) -> str:
+            return routes[family][name]["candidates"][0]["model"]
+
+        self.assertEqual("github-copilot/c-strong", first("reviewClasses", "independent-reviewer"))
+        self.assertEqual("github-copilot/c-strong", first("reviewClasses", "specialist-review"))
+        self.assertEqual("github-copilot/a-cheap", first("modelClasses", "cost-efficient-coding"))
+        self.assertEqual("github-copilot/a-cheap", first("qaClasses", "qa-basic"))
+        # Fallbacks follow descriptors too: a low reviewer never precedes a
+        # medium one, and a premium worker is tried after standard ones.
+        self.assertEqual(
+            ["github-copilot/c-strong", "github-copilot/b-plain", "github-copilot/a-cheap"],
+            [option["model"] for option in routes["reviewClasses"]["independent-reviewer"]["candidates"]],
+        )
+        self.assertEqual(
+            ["github-copilot/a-cheap", "github-copilot/b-plain", "github-copilot/c-strong"],
+            [option["model"] for option in routes["modelClasses"]["cost-efficient-coding"]["candidates"]],
+        )
+
     def test_strict_provider_filter_blocks_other_discovered_adapters(self) -> None:
         extras = [self.model("opencode/current"), self.model("copilot/current", "copilot")]
         templates = kit.harness_templates("opencode", extra_models=extras, allowed_providers=["copilot"])

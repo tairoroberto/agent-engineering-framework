@@ -52,7 +52,7 @@ WORKFLOWS = {
 HARNESS_RECORD = Path(".agent-managed/harness-adapters.json")
 AI_MEMORY_FILE = Path(".ai-memory.toml")
 AI_MEMORY_REQUIRED = ("workspace", "project", "drop_subagent_captures")
-MANIFEST_PROVIDERS = ("openai", "opencode", "openrouter", "copilot", "claude")
+MANIFEST_PROVIDERS = ("openai", "opencode", "openrouter", "copilot", "claude", "jarvix-gateway")
 SUPPORTED_HARNESSES = ("codex", "opencode", "copilot", "claude")
 HARNESS_DIRS = {
     "codex": Path(".codex"),
@@ -365,6 +365,45 @@ OPENCODE_EXTRA_AGENT_ROLES = {
 OPENCODE_CLASS_RANK = ("cost-efficient-coding", "balanced-coding", "strong-coding", "strongest-appropriate")
 
 
+CAPABILITY_RANK = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
+COST_TIER_RANK = {"ECONOMY": 0, "STANDARD": 1, "PREMIUM": 2}
+
+
+def order_by_project_metadata(routing_map: dict, models: list[dict]) -> None:
+    """Promote candidates the operator described in `[model_metadata]`.
+
+    Configured order decides native dispatch, and discovery appends models
+    alphabetically, so equal descriptors would otherwise pick the first ID for
+    every role. Without project overrides nothing moves. With them, candidates
+    are stably sorted by descriptor: Reviewers by reviewCapability (desc) then
+    cost; Developer/QA by cost then codingCapability (desc). Ties and unknown
+    candidates keep their configured order.
+    """
+    models = [item for item in models if isinstance(item, dict) and isinstance(item.get("id"), str)]
+    if not any(item.get("metadataSource") == "project-override" for item in models):
+        return
+    described = {item["id"]: item for item in models}
+    for family in ("modelClasses", "reviewClasses", "qaClasses"):
+        entries = routing_map.get(family)
+        if not isinstance(entries, dict):
+            continue
+        for value in entries.values():
+            candidates = value.get("candidates") if isinstance(value, dict) else None
+            if not isinstance(candidates, list):
+                continue
+
+            def key(option: dict, family: str = family) -> tuple:
+                item = described.get(option.get("model")) if isinstance(option, dict) else None
+                if item is None:
+                    return (1,)
+                cost = COST_TIER_RANK.get(str(item.get("costTier", "STANDARD")).upper(), 1)
+                if family == "reviewClasses":
+                    return (0, -CAPABILITY_RANK.get(str(item.get("reviewCapability", "medium")), 0), cost)
+                return (0, cost, -CAPABILITY_RANK.get(str(item.get("codingCapability", "medium")), 0))
+
+            candidates.sort(key=key)
+
+
 def opencode_extra_candidates(
     static_routing: dict,
     extra_models: list[dict],
@@ -486,6 +525,8 @@ def opencode_extra_candidates(
             ):
                 candidates.append({"agent": agent, "model": model, "provider": provider})
             profiles[agent] = (base_role, readonly, provider, model)
+
+    order_by_project_metadata(static_routing, [item for _provider, item in usable])
 
     roles: list[tuple] = []
     for agent, (base_role, readonly, provider, model) in sorted(profiles.items()):
@@ -631,12 +672,13 @@ def adapter_extra_models(harness: str, data: dict, catalog: dict | None) -> list
     models = catalog.get("harnesses", {}).get(harness, {}).get("models", [])
     if not isinstance(models, list):
         return []
-    return [
+    selected = [
         value for value in models
         if isinstance(value, dict)
         and isinstance(value.get("id"), str)
         and value.get("provider") in allowed
     ]
+    return model_catalog.apply_metadata_overrides(selected, data.get("model_metadata"))
 
 
 def adapter_template_options(harness: str, data: dict, catalog: dict | None) -> dict:
@@ -1608,7 +1650,7 @@ def managed_command(workflow: str, description: str, hook: str | None = None) ->
         "Load only the relevant engineering-protocol, profile, and project rules it routes to.",
         "This is a generated adapter; do not redefine workflow semantics here.",
         "Intent or feature reference: `$ARGUMENTS`.",
-        "Optional execution-provider selector: `<feature-or-intent> [auto|openai|opencode|openrouter|copilot|claude]` or `--provider=<name>`.",
+        "Optional execution-provider selector: `<feature-or-intent> [auto|openai|opencode|openrouter|copilot|claude|jarvix-gateway]` or `--provider=<name>`.",
         f"Before any Task dispatch, run `agent-kit {workflow} $ARGUMENTS --harness opencode --propose --json`, present the proposal, and dispatch only an explicitly approved DispatchPlan.",
         "Provider is a hard dispatch constraint: resolve before Task; dispatch only the exact returned `exec.agent` with `PROVIDER: exec.provider`. If this cannot be done, stop without a production dispatch.",
     ]
@@ -1630,7 +1672,7 @@ def managed_codex_prompt(workflow: str, description: str) -> str:
         "Load only the relevant engineering-protocol, profile, and project rules it routes to.",
         "This is a generated adapter; do not redefine workflow semantics here.",
         "Intent or feature reference: `$ARGUMENTS`.",
-        "Optional execution-provider selector: `<feature-or-intent> [auto|openai|opencode|openrouter|copilot|claude]` or `--provider=<name>`.",
+        "Optional execution-provider selector: `<feature-or-intent> [auto|openai|opencode|openrouter|copilot|claude|jarvix-gateway]` or `--provider=<name>`.",
         f"Before any subagent dispatch, run `agent-kit {workflow} $ARGUMENTS --harness codex --propose --json`, present the proposal, and dispatch only an explicitly approved DispatchPlan.",
         COMMAND_MARKER_END,
         "",
@@ -3056,7 +3098,7 @@ def main() -> None:
     for workflow in WORKFLOWS:
         activity = sub.add_parser(workflow)
         activity.add_argument("target", nargs="?")
-        activity.add_argument("--provider", choices=("auto", "openai", "opencode", "openrouter", "copilot", "claude"), default=None, help="execution provider; omitted uses the project default when configured")
+        activity.add_argument("--provider", choices=("auto", *MANIFEST_PROVIDERS), default=None, help="execution provider; omitted uses the project default when configured")
         activity.add_argument("--harness", choices=SUPPORTED_HARNESSES)
         activity.add_argument("--propose", action="store_true")
         activity.add_argument("--approve")
@@ -3116,7 +3158,7 @@ def main() -> None:
         route_parser = route_sub.add_parser(route_name)
         route_parser.add_argument("target")
         route_parser.add_argument("--workflow", choices=tuple(WORKFLOWS), default="continue")
-        route_parser.add_argument("--provider", choices=("auto", "openai", "opencode", "openrouter", "copilot", "claude"), default=None, help="execution provider; omitted uses the project default when configured")
+        route_parser.add_argument("--provider", choices=("auto", *MANIFEST_PROVIDERS), default=None, help="execution provider; omitted uses the project default when configured")
         route_parser.add_argument("--harness", choices=SUPPORTED_HARNESSES)
         route_parser.add_argument("--json", action="store_true")
     route.set_defaults(func=command_route)

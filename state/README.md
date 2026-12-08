@@ -90,8 +90,15 @@ A changed scoped file creates a new fingerprint and permits a new run. `EXTERNAL
 for provider/tool/infrastructure/baseline/dirty-worktree conditions never
 consumes this budget.
 
-Reviewer opens a counted round only after a valid closure. It returns one batch
+Reviewer uses a different explicitly stronger model and opens a counted round only after a valid closure. It returns one batch
 of `BLOCKER`, `MAJOR`, or `MINOR` findings. BLOCKER/MAJOR can create one
 Developer fix batch; MINOR observations do not reopen automatically. Exhausted
 review or no-progress budget uses existing `blocked` and `human_escalation`
 states with compact factual reason/options.
+
+New task projections default to Developer gates plus Reviewer. Explicit
+`Verification: qa-targeted`/`qa-adversarial` and persisted requiredVerification
+or qaRequired still require independent execution. Routing sync never drops
+previously required acceptance. See `docs/runtime-selection.md` for authorized
+provider failover, review_pairs and contract invalidation. Installed agent
+changes require restart; runtime model switches use fresh approved dispatches.

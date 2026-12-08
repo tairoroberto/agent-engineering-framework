@@ -109,7 +109,7 @@ the full flow (`env --check`, `doctor`, `catalog show`, `route simulate`).
 
 Before `continue`, `feature`, or `review` dispatches agents, `agent-kit` creates
 a hash-bound model proposal for Orchestrator, Developer, Reviewer, and
-risk/task-required QA. The
+explicit or persisted acceptance-required QA. The
 user approves it or supplies per-role model overrides; these choices never leak
 to another activity. Non-interactive execution requires explicit `--approve`
 or `--yes`. Every role receives a compact `ContextCapsule`, and execution is
@@ -185,9 +185,23 @@ repeated lookups, visible permission denials, observed tokens, and time to the
 first recognized test when timestamps are available. CLI-managed OpenCode
 dispatches add available counts to their receipt. Counts reflect events exposed
 by the harness and are advisory. The observer keeps no commands, paths, or logs.
-Reviewer remains read-only and returns one `BLOCKER`/`MAJOR`/`MINOR` batch. QA remains
-non-mutating and is dispatched only when risk, task gates, project policy, or
-acceptance requires it.
+
+Reviewer remains read-only, uses a different explicitly stronger model, and
+includes adversarial analysis in one `BLOCKER`/`MAJOR`/`MINOR` batch. QA remains
+non-mutating and is dispatched once at the required depth only for explicit or
+persisted independent acceptance, not merely because risk is HIGH/CRITICAL.
+
+Model/provider changes are activity-local operations on an approved dispatch
+contract, not agent/configuration edits. Explicit `--provider auto` can fail over
+across the authorized provider list; a named provider remains strict.
+`provider.order` selects consumption priority (for example Copilot before
+jarvix-gateway); `--provider-order` overrides it for one new proposal. Explicit
+credit exhaustion skips that provider across roles in the approved plan.
+Persisted circuits exclude failed candidates across continuation. Exhaustion requires a
+new approved proposal after recovery. Model/effort configuration without an
+effective receipt is reported as unverified. See the
+[runtime selection guide](docs/runtime-selection.md) for curated review pairs,
+permissions, exception gates and consumer migration.
 
 Gate evidence is hash-bound to the task boundary, current source, class, and
 command. An identical PASS can be reused; an identical FAIL is not retried

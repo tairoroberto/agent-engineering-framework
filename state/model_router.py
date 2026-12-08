@@ -146,6 +146,7 @@ class ModelRouter:
         estimated_input_tokens: int | None = None,
         estimated_output_tokens: int | None = None,
         context_required: int = 0,
+        provider_order: Iterable[str] = (),
     ) -> RoutingDecision:
         role = role.lower()
         requirements = tuple(dict.fromkeys((*ROLE_REQUIREMENTS.get(role, ("tools",)), *required_capabilities)))
@@ -163,10 +164,17 @@ class ModelRouter:
             raise NoCapableModel(
                 f"NO_CAPABLE_MODEL: provider {provider} has no model satisfying {','.join(requirements)}"
             )
+        ordered_providers = tuple(provider_order)
+        selection_pool = eligible
+        if provider == "auto" and ordered_providers:
+            preferred = next((name for name in ordered_providers if any(model.provider == name for model in eligible)), None)
+            if preferred is None:
+                raise NoCapableModel("NO_CAPABLE_MODEL: no eligible model in provider order")
+            selection_pool = [model for model in eligible if model.provider == preferred]
         if role == "orchestrator":
             # Capability dominates, but equal-capability candidates remain cost-aware.
             selected = max(
-                eligible,
+                selection_pool,
                 key=lambda model: (
                     CAPABILITY_LEVELS.get(model.reasoning_capability, 0),
                     CAPABILITY_LEVELS.get(model.tool_capability, 0),
@@ -177,7 +185,7 @@ class ModelRouter:
             strategy = "CAPABILITY_FIRST"
             rationale = "best available reasoning/tool balance within provider"
         else:
-            selected = min(eligible, key=lambda model: self._cost_key(model, estimated_input, estimated_output))
+            selected = min(selection_pool, key=lambda model: self._cost_key(model, estimated_input, estimated_output))
             strategy = "COST_FIRST"
             rationale = "cheapest available model satisfying " + "+".join(requirements)
         return RoutingDecision(

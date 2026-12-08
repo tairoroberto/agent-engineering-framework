@@ -37,9 +37,10 @@ available catalog models with existing adapters in the same role family and
 selects the cheapest eligible one, retaining the task floor, named provider and
 excluded failures. Cost uses published/project rates when known, otherwise the
 declared cost tier; unknown prices are not claimed as measured savings.
-If the catalog model lacks an adapter, run `agent-kit sync` once to regenerate
-framework-owned candidates; refresh a stale catalog once with
-`agent-kit sync --refresh-models`. Preserve project-owned edits and reconcile
+If the catalog model lacks an adapter, stop for installation maintenance;
+`agent-kit sync` regenerates framework-owned candidates and one
+`agent-kit sync --refresh-models` refreshes stale metadata. Do not rewrite
+loaded agents, routing, plugins or gates during failover. Preserve project-owned edits and reconcile
 stale execution contracts. Do not repeatedly refresh or hand-edit task risk,
 provider, required gates or failed-model exclusions to force a match.
  Resolve Reviewer and QA
@@ -54,6 +55,15 @@ the manifest or a later activity. The Orchestrator is locked to the configured
 strong control-plane model and uses low effort normally, medium only for
 HIGH/CRITICAL risk. Developer and QA default to low effort; Reviewer to medium.
 No role receives xhigh/max automatically.
+
+Approval authorizes the selected routes and listed ordered fallback candidates
+for this activity, not edits to policy or permissions. Only explicit `auto`
+may span the manifest's authorized providers. The Reviewer must be a different,
+stronger model according to explicit capability metadata or approved review
+pairs; this relation holds for every approved fallback as well. Operate through
+`agent-kit dispatch run` or `dispatch next-fallback`, not an arbitrary resolver
+candidate. Native Task/subagent delegation cannot assume a per-call model
+override; installed model metadata is not effective execution evidence.
 
 Dispatch only the role's compact `ContextCapsule`: objective, acceptance,
 decisions, paths/diff, dependencies, known failures, and gates. Record effective

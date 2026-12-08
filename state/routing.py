@@ -317,6 +317,14 @@ def route_task(task: TaskDefinition, execution: dict[str, Any], policy: dict[str
     }
 
 
+def preserve_verification(selected: list[str], current: dict[str, Any]) -> list[str]:
+    """Policy upgrades never silently remove previously required acceptance."""
+    required = list(dict.fromkeys([*selected, *current.get("requiredVerification", [])]))
+    if current.get("qaRequired") and not any(value.startswith("qa-") for value in required):
+        required.append("qa-targeted")
+    return required
+
+
 def tasks_conflict(left: TaskDefinition, right: TaskDefinition) -> bool:
     if not left.parallelizable or not right.parallelizable:
         return True
@@ -412,6 +420,7 @@ def command_sync(feature: str) -> dict[str, Any]:
         status = current.get("status", "pending")
         complexity, risk, reasons = effective_classification(task, current)
         route = route_task(task, execution, policy, complexity=complexity, risk=risk)
+        route["verify"] = preserve_verification(route["verify"], current)
         persisted = task.classification_source != "declared" and current.get("classificationConfidence") in {"MEDIUM", "HIGH"}
         effective_confidence = "HIGH" if reasons else (current.get("classificationConfidence") if persisted else task.classification_confidence)
         if current.get("blockReason") == "classification" and effective_confidence != "LOW" and status == "blocked":

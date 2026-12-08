@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 try:
     import tomllib
 except ImportError:  # Python 3.10 compatibility
@@ -23,7 +24,7 @@ from typing import Any
 try:
     from . import catalog, routing, environment, opencode_compat, opencode_observation
     from .environment import EnvironmentContext, preflight_task
-    from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
+    from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output
 except ImportError:
     import environment
     import opencode_compat
@@ -31,7 +32,7 @@ except ImportError:
     import catalog
     import routing
     from environment import EnvironmentContext, preflight_task
-    from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
+    from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output
 try:
     from .decision_shadow import DecisionConfig, observe_post, observe_pre
     from .decision_audit import DecisionAudit
@@ -52,7 +53,7 @@ CLASS_ORDER = tuple(routing.MODEL_CLASS_ORDER)
 TASK_HEADER_TEMPLATE = r"^###\s+{task}:"
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 SAFE_RESULT = {"PASS", "FAIL", "DONE", "BLOCKED", "ESCALATED", "CANCELLED"}
-AVAILABILITY_KINDS = {"quota", "rate_limit", "model_unavailable", "context_window"}
+AVAILABILITY_KINDS = {"quota", "rate_limit", "model_unavailable", "context_window", "authentication", "credits_exhausted"}
 DEVELOPER_RETURN_FIELDS = ("STATUS", "CHANGE", "GATES", "COMMIT", "OPEN")
 
 
@@ -169,10 +170,20 @@ def manifest_provider_policy(manifest: dict[str, Any]) -> dict[str, Any]:
     default = settings.get("default")
     allowed = settings.get("allowed")
     strict = settings.get("strict", default is not None or allowed is not None)
+    order = settings.get("order", [])
+    if order and (
+        not isinstance(order, list) or not isinstance(allowed, list)
+        or any(not isinstance(value, str) for value in order)
+        or len(order) != len(set(order)) or set(order) != set(allowed)
+    ):
+        raise ValueError("provider.order must list every authorized provider exactly once")
+    if "order" in settings and not order:
+        raise ValueError("provider.order must be a non-empty list of authorized providers")
     return {
         "default": default if isinstance(default, str) else None,
         "allowed": list(allowed) if isinstance(allowed, list) else None,
         "strict": bool(strict),
+        "order": list(order),
     }
 
 
@@ -187,16 +198,18 @@ def resolve_provider_scope(manifest: dict[str, Any], requested: str | None) -> t
     """
     policy = manifest_provider_policy(manifest)
     allowed = policy["allowed"]
+    if allowed == []:
+        raise ValueError("PROVIDER_MISMATCH: no providers are authorized")
     if requested is not None and requested != "auto":
         if allowed is not None and requested not in allowed:
             raise ValueError(f"PROVIDER_MISMATCH: provider {requested!r} is not allowed (allowed={allowed})")
         return requested, requested
-    if requested is None and policy["default"] is not None:
+    if requested is None and policy["default"] not in {None, "auto"}:
         default = policy["default"]
         if allowed is not None and default not in allowed:
             raise ValueError(f"PROVIDER_MISMATCH: default provider {default!r} is not allowed (allowed={allowed})")
         return default, default
-    if policy["strict"] and allowed is not None:
+    if (policy["strict"] or policy["order"]) and allowed is not None:
         scope: str | set[str] = set(allowed) if len(allowed) > 1 else allowed[0]
         identity = "auto" if len(allowed) > 1 else allowed[0]
         return identity, scope
@@ -387,6 +400,8 @@ def proposal_role(
     family: str,
     floor: str,
     orchestrator_model: str | None,
+    required_capabilities: tuple[str, ...] = (),
+    provider_order: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     models = [catalog.descriptor_from_entry(value) for value in catalog_models(lock, harness, provider)]
     mapped = family_model_routes(mapping, family, provider)
@@ -395,9 +410,12 @@ def proposal_role(
         models = [model for model in models if model.model_id in mapped or role == "orchestrator"]
     if orchestrator_model and role == "orchestrator":
         models = [model for model in models if model.model_id == orchestrator_model]
+    floor_rank = class_rank(floor) if floor in CLASS_ORDER else 0
+    entries = {value["id"]: value for value in catalog_models(lock, harness, provider)}
+    models = [model for model in models if class_rank(model_class(entries[model.model_id])) >= floor_rank]
     router = ModelRouter(models)
     try:
-        decision = router.route(role, provider if isinstance(provider, str) else "auto")
+        decision = router.route(role, provider if isinstance(provider, str) else "auto", required_capabilities=required_capabilities, context_required=2000, provider_order=provider_order)
     except NoCapableModel as error:
         prefix = "ORCHESTRATOR_UNAVAILABLE: " if role == "orchestrator" else ""
         raise ValueError(prefix + str(error)) from error
@@ -412,6 +430,8 @@ def proposal_role(
             "class": model.cost_tier.lower(),
             "costTier": model.cost_tier,
             "eligible": eligible,
+            "reviewCapability": model.review_capability,
+            "reviewCapabilitySource": model.metadata_source,
             "disabledReason": None if eligible else "capability, context, or availability constraint",
             "agent": "orchestrator" if role == "orchestrator" else route_entry.get("agent", role),
             "reasoningEffort": "high" if role == "orchestrator" else "low",
@@ -421,11 +441,13 @@ def proposal_role(
             },
         })
     chosen = next(value for value in alternatives if value["model"] == decision.selected.model_id)
+    if provider_order:
+        alternatives.sort(key=lambda value: provider_order.index(value["provider"]) if value["provider"] in provider_order else len(provider_order))
     return {
         "role": role,
         "family": family,
         "floor": floor,
-        "locked": False,
+        "locked": role == "orchestrator" and orchestrator_model is not None,
         "recommended": chosen,
         "alternatives": alternatives,
         "routing": decision.to_dict(),
@@ -526,7 +548,52 @@ def activity_inputs(root: Path, tasks_path: Path | None, catalog_lock: dict[str,
         "tasks": file_hash(tasks_path) if tasks_path else None,
         "state": file_hash(state_path) if state_path else None,
         "catalog": catalog_lock.get("fingerprint"),
+        "configuration": canonical_hash({
+            "manifest": file_hash(root / ".agent-framework.toml"),
+            "opencode": [file_hash(root / name) for name in ("opencode.json", "opencode.jsonc")],
+            "rules": file_hash(root / "AGENTS.md"),
+            "policy": file_hash(routing.REFERENCE_DIR / "routing-policy.json"),
+            "harnesses": {
+                path.relative_to(root).as_posix(): file_hash(path)
+                for directory in catalog.HARNESS_ROOTS.values()
+                for path in sorted((root / directory).rglob("*"))
+                if path.is_file() and path.suffix in {".md", ".toml", ".json", ".jsonc", ".ts", ".js"}
+                and "node_modules" not in path.parts
+            },
+        }),
     }
+
+
+def review_pair(developer: dict[str, Any], reviewer: dict[str, Any], pairs: dict[str, Any]) -> bool:
+    """Curated pairs or explicit capability levels, never price/name heuristics."""
+    if developer["model"] == reviewer["model"]:
+        return False
+    approved = pairs.get(developer["model"], [])
+    return reviewer["model"] in approved or (
+        reviewer.get("reviewCapabilitySource") not in {None, "configured", "legacy"}
+        and developer.get("reviewCapabilitySource") not in {None, "configured", "legacy"}
+        and
+        CAPABILITY_LEVELS.get(reviewer.get("reviewCapability"), 0)
+        > CAPABILITY_LEVELS.get(developer.get("reviewCapability"), 0) > 0
+    )
+
+
+def retain_review_pair(roles: list[dict[str, Any]], pairs: dict[str, Any]) -> None:
+    developer = next((value for value in roles if value["role"] == "developer"), None)
+    reviewer = next((value for value in roles if value["role"] == "reviewer"), None)
+    if not developer or not reviewer:
+        return
+    reviewers = [reviewer["recommended"], *reviewer["alternatives"]]
+    # Keep the router's Developer when it has a pair; otherwise use the next
+    # eligible Developer that does. Never weaken the pair to keep a Developer.
+    developers = [developer["recommended"], *(value for value in developer["alternatives"] if value.get("eligible"))]
+    for selected in developers:
+        compatible = next((value for value in reviewers if value.get("eligible") and review_pair(selected, value, pairs)), None)
+        if compatible is not None:
+            developer["recommended"] = selected
+            reviewer["recommended"] = compatible
+            return
+    raise ValueError("REVIEW_PAIR_REQUIRED: declare a stronger independent reviewer in review_pairs or catalog metadata")
 
 
 def generic_route(target: str) -> dict[str, Any]:
@@ -552,8 +619,7 @@ def create_proposal(
 ) -> dict[str, Any]:
     harness = select_harness(manifest, requested_harness)
     effective_provider, scope = resolve_provider_scope(manifest, provider)
-    lock = catalog.load_catalog(root)
-    harness = select_harness(manifest, requested_harness)
+    provider_order = tuple(manifest_provider_policy(manifest)["order"]) if effective_provider == "auto" else ()
     lock = catalog.load_catalog(root)
     errors = catalog.validate_catalog(lock, [harness])
     if errors:
@@ -587,6 +653,7 @@ def create_proposal(
                 current = candidate
         complexity, risk, _reasons = routing.effective_classification(selected_task, current)
         route = routing.route_task(selected_task, execution, routing.load_policy(), complexity=complexity, risk=risk)
+        route["verify"] = routing.preserve_verification(route["verify"], current)
         if current.get("classificationConfidence") in {"MEDIUM", "HIGH"} and selected_task.classification_source != "declared":
             route["classification"] = {
                 "source": "persisted",
@@ -638,13 +705,16 @@ def create_proposal(
             audit=DecisionAudit(root, decision_config.audit_path),
         )
     mapping = load_mapping(root, harness)
-    available_ids = {value["id"] for value in catalog_models(lock, harness, scope)}
     configured_orchestrator = manifest.get("orchestrator_model")
-    orchestrator_model = configured_orchestrator if configured_orchestrator in available_ids else None
+    orchestrator_model = configured_orchestrator if configured_orchestrator not in {None, "auto"} else None
+    if orchestrator_model and orchestrator_model not in {value["id"] for value in catalog_models(lock, harness, scope)}:
+        raise ValueError("ORCHESTRATOR_UNAVAILABLE: configured model is outside the available authorized provider scope")
     roles = [
         proposal_role(
             root, lock, mapping, harness, scope,
-            role, family, floor, orchestrator_model,
+            role, family, route["exec"]["modelClass"] if role == "developer" else floor, orchestrator_model,
+            tuple(value for value in route.get("capabilities", []) if value in {"coding", "tools", "reasoning", "structured_output"}) if role == "developer" else (),
+            provider_order,
         )
         for role, family, floor in role_contracts(workflow, route)
     ]
@@ -659,20 +729,25 @@ def create_proposal(
         for alternative in role["alternatives"]:
             alternative["reasoningEffort"] = effort
         role["crossHarnessAlternatives"] = []
-        if effective_provider == "auto":
+        if effective_provider == "auto" and role["role"] != "orchestrator":
             for alternate_harness in manifest.get("harnesses", []):
                 if alternate_harness == harness:
                     continue
                 try:
                     alternate = proposal_role(
-                        root, lock, load_mapping(root, alternate_harness), alternate_harness, "auto",
+                        root, lock, load_mapping(root, alternate_harness), alternate_harness, scope,
                         role["role"], role["family"], role["floor"], None,
+                        provider_order=provider_order,
                     )
                 except ValueError:
                     continue
                 for candidate in alternate["alternatives"]:
                     if candidate.get("eligible"):
                         role["crossHarnessAlternatives"].append({**candidate, "harness": alternate_harness})
+    pairs = {**mapping.get("reviewPairs", {}), **manifest.get("review_pairs", {})}
+    if any(not isinstance(key, str) or not isinstance(values, list) or any(not isinstance(value, str) for value in values) for key, values in pairs.items()):
+        raise ValueError("review_pairs must map developer model IDs to reviewer model ID lists")
+    retain_review_pair(roles, pairs)
     inputs = activity_inputs(root, tasks_path, lock)
     identity = {
         "schemaVersion": 1,
@@ -682,9 +757,11 @@ def create_proposal(
         "task": task_id,
         "harness": harness,
         "provider": effective_provider,
+        "providerOrder": list(provider_order),
         "availableHarnesses": list(manifest.get("harnesses", [])),
         "inputs": inputs,
-        "roles": [{"role": value["role"], "model": value["recommended"]["model"]} for value in roles],
+        "roles": roles,
+        "reviewPairs": pairs,
         "preflight": preflight,
     }
     proposal_id = canonical_hash(identity)[:20]
@@ -701,6 +778,7 @@ def create_proposal(
         "status": "PROPOSED",
         "preflight": preflight,
     }
+    proposal["contractHash"] = canonical_hash(proposal)
     try:
         correlation = decision_pre.get("correlation_id") if isinstance(decision_pre, dict) else None
         if isinstance(correlation, str):
@@ -717,6 +795,8 @@ def load_proposal(root: Path, proposal_id: str) -> dict[str, Any]:
     proposal = read_json(root / PROPOSALS / f"{proposal_id}.json", "model proposal")
     if proposal.get("kind") != "ModelProposal" or proposal.get("proposalId") != proposal_id:
         raise ValueError("invalid model proposal")
+    if proposal.get("contractHash") != canonical_hash({key: value for key, value in proposal.items() if key != "contractHash"}):
+        raise ValueError("PROPOSAL_INTEGRITY: regenerate the proposal instead of editing its contract")
     return proposal
 
 
@@ -790,6 +870,7 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
                 current = candidate
         complexity, risk, _ = routing.effective_classification(task, current)
         route = routing.route_task(task, execution, routing.load_policy(), complexity=complexity, risk=risk)
+        route["verify"] = routing.preserve_verification(route["verify"], current)
         convergence = current.get("convergence") if isinstance(current.get("convergence"), dict) else {}
         closure = convergence.get("developerClosure") if isinstance(convergence, dict) else None
         capsule.update({
@@ -824,6 +905,15 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
 def classify_availability_failure(output: str) -> dict[str, str] | None:
     """Normalize known provider failures without retaining their raw output."""
     text = output.lower()
+    if any(token in text for token in (
+        "insufficient credits", "credits exhausted", "credit balance exhausted",
+        "insufficient_quota", "billing hard limit", "budget exceeded",
+        "monthly budget exhausted", "premium requests exhausted",
+        "http 402", "payment required",
+    )):
+        return {"kind": "credits_exhausted", "scope": "provider"}
+    if any(token in text for token in ("authentication required", "invalid api key", "unauthorized", "http 401")):
+        return {"kind": "authentication", "scope": "provider"}
     if any(token in text for token in ("free usage exceeded", "quota exceeded", "usage limit", "insufficient quota")):
         kind = "quota"
     elif any(token in text for token in ("rate limit", "too many requests", "http 429")):
@@ -858,9 +948,6 @@ def reported_effective_model(output: str) -> str | None:
 def reduce_context_capsule(capsule: dict[str, Any]) -> dict[str, Any]:
     """Keep the task boundary when a provider rejects the normal context size."""
     compact = dict(capsule)
-    for key, limit in (("acceptanceCriteria", 6), ("paths", 6), ("dependencies", 6), ("gates", 6), ("reviewFindings", 6)):
-        if isinstance(compact.get(key), list):
-            compact[key] = compact[key][:limit]
     compact.pop("partialChanges", None)
     compact.pop("decisions", None)
     compact["contextReduced"] = True
@@ -873,6 +960,8 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         raise ValueError("PROPOSAL_STALE: task, state, or catalog changed; generate a new proposal")
     overrides = parse_overrides(override_values)
     preflight = _validated_preflight_config(proposal.get("preflight"))
+    if set(overrides) - {value["role"] for value in proposal["roles"]}:
+        raise ValueError("model override names a role outside this activity")
     plan_roles: list[dict[str, Any]] = []
     for contract in proposal["roles"]:
         role = contract["role"]
@@ -889,6 +978,8 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
                 "model": value["model"], "provider": value["provider"],
                 "agent": value.get("agent", role), "reasoningEffort": value["reasoningEffort"],
                 "modelClass": value["class"], "harness": proposal["harness"],
+                "reviewCapability": value.get("reviewCapability"),
+                "reviewCapabilitySource": value.get("reviewCapabilitySource"),
             }
             for value in contract["alternatives"]
             if value.get("eligible") and value["model"] != requested
@@ -898,10 +989,17 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
                 "model": value["model"], "provider": value["provider"],
                 "agent": value.get("agent", role), "reasoningEffort": value["reasoningEffort"],
                 "modelClass": value["class"], "harness": value["harness"],
+                "reviewCapability": value.get("reviewCapability"),
+                "reviewCapabilitySource": value.get("reviewCapabilitySource"),
             }
             for value in contract.get("crossHarnessAlternatives", [])
             if value.get("model") != requested
         )
+        if contract.get("locked"):
+            eligible_fallback_routes = []
+        order = proposal.get("providerOrder", [])
+        if order:
+            eligible_fallback_routes.sort(key=lambda value: (value["provider"] != candidate["provider"], order.index(value["provider"])))
         plan_roles.append({
             "role": role,
             "agent": candidate.get("agent", role),
@@ -911,15 +1009,29 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
             "modelClass": candidate["class"],
             "harness": proposal["harness"],
             "requiredFloor": contract["floor"],
+            "reviewCapability": candidate.get("reviewCapability"),
+            "reviewCapabilitySource": candidate.get("reviewCapabilitySource"),
             "approvedFallbacks": [value["model"] for value in eligible_fallback_routes],
             "fallbackOrder": eligible_fallback_routes,
             "estimate": candidate["estimate"],
             "contextCapsule": bounded_context_capsule(proposal["contextCapsule"], role),
             "routing": contract.get("routing"),
         })
+    pairs = proposal.get("reviewPairs", {})
+    developer = next((value for value in plan_roles if value["role"] == "developer"), None)
+    reviewer = next((value for value in plan_roles if value["role"] == "reviewer"), None)
+    if developer and reviewer:
+        if not review_pair(developer, reviewer, pairs):
+            raise ValueError("REVIEW_PAIR_REQUIRED: selected reviewer must be different and stronger than the developer")
+        developer["fallbackOrder"] = [value for value in developer["fallbackOrder"] if review_pair(value, reviewer, pairs)]
+        reviewer["fallbackOrder"] = [value for value in reviewer["fallbackOrder"] if all(
+            review_pair(worker, value, pairs) for worker in [developer, *developer["fallbackOrder"]]
+        )]
+        for contract in (developer, reviewer):
+            contract["approvedFallbacks"] = [value["model"] for value in contract["fallbackOrder"]]
     plan_id = canonical_hash({
-        "proposalId": proposal_id, "roles": plan_roles, "inputs": proposal["inputs"],
-        "preflight": preflight,
+        "proposalId": proposal_id, "approval": uuid.uuid4().hex, "roles": plan_roles,
+        "inputs": proposal["inputs"], "preflight": preflight,
     })[:20]
     plan = {
         "schemaVersion": 1,
@@ -934,6 +1046,9 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         "harness": proposal["harness"],
         "availableHarnesses": proposal.get("availableHarnesses", [proposal["harness"]]),
         "provider": proposal["provider"],
+        "providerOrder": proposal.get("providerOrder", []),
+        "taskClass": proposal.get("taskClass"),
+        "verification": proposal.get("verification", []),
         "inputs": proposal["inputs"],
         "roles": plan_roles,
         "overrides": overrides,
@@ -941,6 +1056,7 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         "executionPolicy": {"session": "fresh", "resume": False, "fork": False},
         "preflight": preflight,
     }
+    plan["contractHash"] = canonical_hash(plan)
     safe_write_json(root / PLANS / f"{plan_id}.json", plan)
     return plan
 
@@ -951,21 +1067,31 @@ def load_plan(root: Path, plan_id: str, *, allow_state_change: bool = False) -> 
     plan = read_json(root / PLANS / f"{plan_id}.json", "dispatch plan")
     if plan.get("kind") != "DispatchPlan" or plan.get("planId") != plan_id:
         raise ValueError("invalid dispatch plan")
+    if plan.get("contractHash") != canonical_hash({key: value for key, value in plan.items() if key != "contractHash"}):
+        raise ValueError("PLAN_INTEGRITY: legacy or modified plan requires a new approved proposal")
     current = current_inputs(root, plan)
     expected = plan.get("inputs", {})
     compatible = current == expected or (
         allow_state_change
         and current.get("tasks") == expected.get("tasks")
         and current.get("catalog") == expected.get("catalog")
+        and current.get("configuration") == expected.get("configuration")
     )
     if not compatible:
         raise ValueError("PLAN_STALE: task, state, or catalog changed; approve a new proposal")
+    if allow_state_change and plan.get("task"):
+        state_path = root / ".specs/features" / str(plan["feature"]) / "state.json"
+        if state_path.is_file():
+            task = read_json(state_path, "feature state").get("tasks", {}).get(plan["task"], {})
+            required = routing.preserve_verification([], task)
+            if set(required) - set(plan.get("verification", [])):
+                raise ValueError("PLAN_STALE: required acceptance changed; approve a new proposal")
     return plan
 
 
 def next_fallback(
     root: Path, plan_id: str, role: str, failed_model: str,
-    *, failure: dict[str, str] | None = None,
+    *, failure: dict[str, str] | None = None, failed_harness: str | None = None,
 ) -> dict[str, Any]:
     plan = load_plan(root, plan_id, allow_state_change=True)
     contract = next((value for value in plan["roles"] if value["role"] == role), None)
@@ -977,14 +1103,25 @@ def next_fallback(
     path = root / CIRCUITS / f"{plan_id}.json"
     state = read_json(path, "circuit state") if path.is_file() else {"schemaVersion": 1, "planId": plan_id, "failures": {}}
     failures = state.setdefault("failures", {}).setdefault(role, [])
-    failed = next((item for item in failures if item.get("model") == failed_model), None)
+    routes = [contract, *contract.get("fallbackOrder", [])]
+    failed_route = next((value for value in routes if value["model"] == failed_model and (failed_harness is None or value["harness"] == failed_harness)), None)
+    if failed_route is None:
+        raise ValueError("MODEL_MISMATCH: failed harness/model route was not approved")
+    failed = next((item for item in failures if item.get("model") == failed_model and item.get("harness", contract["harness"]) == failed_route["harness"]), None)
     if failed is None:
-        failed = {"model": failed_model, "at": now()}
+        failed = {"model": failed_model, "provider": failed_route["provider"], "harness": failed_route["harness"], "at": now()}
         if failure:
             failed.update({key: value for key, value in failure.items() if key in {"kind", "scope", "retryAfterSeconds"}})
         failures.append(failed)
+    elif failure:
+        failed.update({key: value for key, value in failure.items() if key in {"kind", "scope", "retryAfterSeconds"}})
+    if failed.get("scope") == "provider":
+        provider_failures = state.setdefault("providerFailures", [])
+        if not any(value.get("provider") == failed_route["provider"] and value.get("harness") == failed_route["harness"] for value in provider_failures):
+            provider_failures.append(dict(failed))
     failed_models = {item.get("model") for item in failures if isinstance(item, dict)}
-    replacement = next((model for model in approved if model not in failed_models), None)
+    route = available_route(contract, [*failures, *state.get("providerFailures", [])])
+    replacement = route["model"] if route else None
     state["updatedAt"] = now()
     safe_write_json(path, state)
     if replacement is None:
@@ -996,10 +1133,6 @@ def next_fallback(
         }
         safe_write_json(root / WAITS / f"{plan_id}-{role}.json", {key: value for key, value in wait.items() if value is not None})
         return {key: value for key, value in wait.items() if value is not None}
-    route = next(
-        (value for value in contract.get("fallbackOrder", []) if value.get("model") == replacement),
-        contract,
-    )
     return {
         "schemaVersion": 1,
         "kind": "ApprovedFallback",
@@ -1014,9 +1147,21 @@ def next_fallback(
     }
 
 
+def available_route(contract: dict[str, Any], failures: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for route in [contract, *contract.get("fallbackOrder", [])]:
+        if not any(
+            (item.get("kind") == "credits_exhausted" or item.get("harness", contract["harness"]) == route["harness"]) and (
+                item.get("model") == route["model"]
+                or item.get("scope") == "provider" and item.get("provider") == route["provider"]
+            ) for item in failures
+        ):
+            return route
+    return None
+
+
 def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]) -> list[str]:
     """Build only fresh-session commands. Resume and fork never appear here."""
-    payload = json.dumps({"dispatch": "fresh", "capsule": capsule}, ensure_ascii=False)
+    payload = f'PROVIDER: {route["provider"]}\n' + json.dumps({"dispatch": "fresh", "capsule": capsule}, ensure_ascii=False)
     harness = route["harness"]
     binary = shutil.which(harness if harness != "codex" else "codex")
     if not binary:
@@ -1026,7 +1171,7 @@ def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]
         payload = f"PROVIDER: {route['provider']}\n\n{payload}"
         return [binary, "run", *standalone, "--format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "codex":
-        return [binary, "exec", "--json", "--model", route["model"], payload]
+        return [binary, "exec", "--json", "--model", route["model"], "-c", f'model_reasoning_effort="{route["reasoningEffort"]}"', payload]
     if harness == "claude":
         return [binary, "--print", "--output-format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "copilot":
@@ -1071,12 +1216,39 @@ def developer_report(reply: str) -> dict[str, str]:
 
 
 def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, timeout: int = 600) -> dict[str, Any]:
+    """Serialize CLI dispatches per consumer, including across different plans."""
+    if dry_run:
+        return _run_dispatch(root, plan_id, role, dry_run=True, timeout=timeout)
+    try:
+        import fcntl
+    except ImportError as error:
+        raise ValueError("DISPATCH_UNSUPPORTED: safe process locking requires a POSIX runtime") from error
+    path = root / RUNTIME / "dispatch.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("DISPATCH_BUSY: another CLI child is active in this consumer; confirm cancellation before retrying") from error
+        if timeout <= 0:
+            raise ValueError("dispatch timeout must be positive")
+        return _run_dispatch(root, plan_id, role, timeout=timeout)
+
+
+def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, timeout: int = 600) -> dict[str, Any]:
     """Run a role in a new CLI process and advance only approved fallbacks."""
     plan = load_plan(root, plan_id, allow_state_change=True)
     contract = next((item for item in plan["roles"] if item["role"] == role), None)
     if contract is None:
         raise ValueError(f"role {role!r} is not approved by plan {plan_id}")
-    route = dict(contract)
+    circuit_path = root / CIRCUITS / f"{plan_id}.json"
+    circuits = read_json(circuit_path, "circuit state") if circuit_path.is_file() else {}
+    route = available_route(contract, [*circuits.get("failures", {}).get(role, []), *circuits.get("providerFailures", [])])
+    if route is None:
+        wait_path = root / WAITS / f"{plan_id}-{role}.json"
+        wait = read_json(wait_path, "capacity wait") if wait_path.is_file() else {"planId": plan_id, "role": role}
+        return {"schemaVersion": 1, "kind": "WaitingForCapacity", "planId": plan_id, "role": role, "wait": wait, "attempts": []}
+    route = dict(route)
     attempts: list[dict[str, Any]] = []
     reduce_context = False
     preflight_config = _validated_preflight_config(plan.get("preflight"))
@@ -1110,15 +1282,17 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
         except subprocess.TimeoutExpired:
             output = "execution timeout"
             completed = None
-        failure = classify_availability_failure(output)
+        failure = classify_availability_failure(output) if completed is not None and completed.returncode else None
         attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
         observation, reply = opencode_observation.observe_output(completed.stdout) if completed is not None and route["harness"] == "opencode" else (None, "")
         if observation is not None:
             attempt["observation"] = observation
         attempts.append(attempt)
         if failure:
-            fallback = next_fallback(root, plan_id, role, route["model"], failure=failure)
+            fallback = next_fallback(root, plan_id, role, route["model"], failure=failure, failed_harness=route["harness"])
             if fallback["kind"] == "ApprovedFallback":
+                if any(item["model"] == fallback["model"] and item["harness"] == fallback["harness"] for item in attempts):
+                    raise ValueError("CIRCUIT_NO_PROGRESS: fallback repeated a failed route")
                 route = {**contract, **fallback}
                 reduce_context = failure["kind"] == "context_window"
                 continue
@@ -1132,11 +1306,12 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
             root, plan_id, role, "DONE", effective_model or route["model"],
             None, None, None, None, [], effective_harness=route["harness"],
             observation=observation,
+            model_verified=effective_model is not None,
         )
         wait_path = root / WAITS / f"{plan_id}-{role}.json"
         if wait_path.exists():
             wait_path.unlink()
-        result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model or route["model"], "receipt": receipt, "result": "DONE"}
+        result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model, "receipt": receipt, "result": "DONE"}
         if role == "developer" and (report := developer_report(reply)):
             result["developerReport"] = report
         return result
@@ -1170,6 +1345,7 @@ def record_receipt(
     manifest: dict[str, Any] | None = None,
     correlation_id: str | None = None,
     observation: dict[str, Any] | None = None,
+    model_verified: bool = True,
 ) -> dict[str, Any]:
     plan = load_plan(root, plan_id, allow_state_change=True)
     manifest = manifest if manifest is not None else load_project_manifest(root)
@@ -1200,6 +1376,7 @@ def record_receipt(
         (value for value in contract.get("fallbackOrder", []) if value.get("model") == effective_model),
         contract,
     )
+    receipt_harness = effective_harness or effective_route.get("harness", plan["harness"])
     receipt = {
         "schemaVersion": 1,
         "kind": "DispatchReceipt",
@@ -1208,9 +1385,11 @@ def record_receipt(
         "task": plan.get("task") or "T000",
         "feature": plan.get("feature"),
         "role": role,
-        "harness": effective_harness or plan["harness"],
+        "harness": receipt_harness,
         "provider": effective_route["provider"],
-        "model": effective_model,
+        "model": effective_model if model_verified else None,
+        "requestedModel": effective_model,
+        "modelVerification": "verified" if model_verified else "unverified",
         "modelClass": actual_class,
         "requiredFloor": contract["requiredFloor"],
         "selectionStrategy": (contract.get("routing") or {}).get("selectionStrategy"),
@@ -1223,6 +1402,7 @@ def record_receipt(
         "escalationCount": 0,
         "escalationReason": None,
         "reasoningEffort": effective_route["reasoningEffort"],
+        "effortVerification": "requested" if receipt_harness == "codex" else "unverified",
         "inputTokens": input_tokens,
         "outputTokens": output_tokens,
         "cacheTokens": cache_tokens,
@@ -1236,7 +1416,7 @@ def record_receipt(
     compact = {key: value for key, value in receipt.items() if value is not None}
     metric: dict[str, Any] | None = None
     feature = plan.get("feature")
-    if role == "developer" and feature and SAFE_ID.fullmatch(str(feature)) and routing.WORK_ITEM_RE.fullmatch(str(receipt["task"])):
+    if model_verified and role == "developer" and feature and SAFE_ID.fullmatch(str(feature)) and routing.WORK_ITEM_RE.fullmatch(str(receipt["task"])):
         metric = routing.validate_metric_event({
             "task": receipt["task"], "harness": receipt["harness"], "agent": role,
             "model": effective_model, "modelClass": actual_class, "result": result,

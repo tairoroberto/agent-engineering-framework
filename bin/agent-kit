@@ -74,7 +74,7 @@ DIRECT_EXECUTION_GUIDANCE = (
     "continue approved ready tasks without routine continuation questions. "
     "Complete related edits, then run only impact-selected or explicitly required checks. "
     "Format changed supported files once when applicable; reuse valid evidence and rerun only checks invalidated by concrete fixes. "
-    "Stop after acceptance passes. Recover empty routing classes through the cheapest capable catalog model in the same role family/provider; sync missing adapters once. Preserve role boundaries and approved dispatch contracts."
+    "Stop after acceptance passes. Preserve role boundaries and approved dispatch contracts. Model failures use only approved fallbacks; do not edit loaded adapters or gates for recovery."
 )
 
 DEVELOPER_HANDOFF_GUIDANCE = (
@@ -147,7 +147,7 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
 {QA_BASH}'''.replace("{QA_BASH}", qa_bash)
     elif resolved_base == "orchestrator":
         # The Orchestrator is the single writer for canonical state/evidence,
-        # not a second production implementer. Scope edits to feature artifacts.
+        # not a second production implementer. Maintenance is separate from failover.
         permissions = '''permission:
   read: allow
   glob: allow
@@ -158,6 +158,12 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     "*": deny
     ".specs/**": allow
     "**/.specs/**": allow
+    "**/.opencode/**": allow
+    "**/.github/**": allow
+    "**/routing.json": allow
+    "**/gates.md": allow
+    "**/engineering-gates.md": allow
+    "**/.agent-managed/**": allow
   task: allow
   bash:
     "*": ask
@@ -215,13 +221,13 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     # in each agent so normalization cannot silently widen workspace access.
     permissions += "\n  external_directory: ask"
     instructions = {
-        "orchestrator": "Own decomposition, dependencies, canonical state/evidence reconciliation, review loop, QA, and final integration. Delegate all production work; never edit production code. Every dispatch includes owned paths or a diff boundary. For formal tasks, honor the workflow provider selector. Resolve production with `resolve <tasks.md> <task> opencode --provider <name>`; resolve Reviewer/QA with `resolve-class opencode <reviewClasses|qaClasses> <class> --provider <name>`. Every returned JSON is a hard dispatch contract: call only `exec.agent`, include `PROVIDER: exec.provider` in the Task payload, and stop if its provider differs from the requested provider. The provider constraint applies to Developer, Reviewer, and QA. A global gate failure only outside that boundary is `EXTERNAL_DIRTY_WORKTREE`: it blocks clean-worktree release evidence, not the evaluated task; never ask QA to edit/revert it. A quota/rate-limit/unavailable error is terminal for that child: do not ask it to retry or wait indefinitely. Immediately resolve again with `--exclude-model <failed-model>` and dispatch only the next candidate, retaining a named provider; `auto` may change provider. If the active harness cannot cancel an already pending child, mark it cancelled/blocked in canonical state, dispatch no dependent work, and report the required UI cancellation. An empty class triggers automatic cheapest-capable catalog recovery in the same role family. Run `agent-kit sync` once to regenerate missing adapters; refresh a stale catalog once with `agent-kit sync --refresh-models`. Retain the provider, task capability floor and failed-model exclusions; escalate only if no eligible executable candidate remains. Resolve project gates from profile and project rules.",
+        "orchestrator": "Own decomposition, dependencies, canonical state/evidence, bounded review and final integration. Delegate production work; never edit production code. Default formal work to Developer gates plus one fresh, different, stronger Reviewer including adversarial analysis. QA runs once only for explicit or persisted independent acceptance. Every dispatch includes owned paths/diff. Present an agent-kit ModelProposal and obtain approval of its selected models and ordered fallbacks. Use `agent-kit dispatch run --plan <id> --role <role> --json` for fresh per-invocation model selection; use `dispatch next-fallback` only for approved candidates. A named provider stays strict; explicit auto may cross only authorized providers. Include the approved PROVIDER in native Task payloads, but do not assume Task/subagent can override a loaded agent model. Quota/rate-limit/unavailability is terminal for that child. Confirm cancellation before another writer; if native cancellation is unavailable, block dependent work and report the exact UI action. Do not rewrite agents, routing, plugins, permissions or gates during failover. Exhausted circuits require a new approved proposal. Sync/catalog maintenance is separate and may require restart; preserve project extensions. Missing effective model or effort evidence remains unverified. An external-only global gate failure is EXTERNAL_DIRTY_WORKTREE, not a task defect; never edit/revert that work. Project rules own gates and acceptance.",
         "planner": "Write only scoped specification, design, and task artifacts when required. Never edit canonical state/validation evidence, implement production code, or redefine project architecture.",
         "developer-low": "Implement one bounded low-complexity task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
         "developer": "Implement one bounded task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
         "developer-high": "Implement one bounded high-risk task. Assess integrity, concurrency, compatibility, rollback, and failures. Run the project-required development gates and return compact closure evidence to the Orchestrator; never write planning/state artifacts.",
         "developer-critical": "Implement one bounded critical-risk task. Escalate missing evidence or unsafe assumptions. Run the project-required development gates and return compact closure evidence to the Orchestrator; never write planning/state artifacts.",
-        "reviewer": "Fresh independent reviewer. Read-only. Return ranked, evidence-bearing findings to the Orchestrator; never fix code or self-approve.",
+        "reviewer": "Fresh independent, stronger-model reviewer. Read-only. Check requirements, correctness, test adequacy, regressions, relevant security and adversarial scenarios in one complete finding batch. Reuse valid scoped gates and request missing evidence. Return ranked BLOCKER/MAJOR/MINOR findings to the Orchestrator; never fix code or self-approve.",
         "reviewer-specialist": "Fresh independent specialist reviewer. Read-only. Review only the dispatched capability and return evidence to the Orchestrator.",
         "qa": "Independent QA. Read-only. Execute only approved non-mutating verification and evaluate acceptance/failure scenarios from executable evidence; request an exact scenario run from the Orchestrator when evidence is missing. Before global gates, inspect task-owned paths/diff and worktree status. A failure only outside the dispatched boundary is `EXTERNAL_DIRTY_WORKTREE`: report command/path/boundary and scoped evidence; do not call the task defective, edit/reformat/revert it, or claim a clean-worktree verdict. Missing ownership evidence is BLOCKED. Never format or edit source, specs, tasks, state, handoffs, or validation reports. For scoped checks run `python3 .agent-managed/agent-engineering-framework/state/qa_checks.py` with subcommand `diff` or `json` followed by explicit relative paths, from the owning repository. Plain git diff, arbitrary Python and jq are not granted. On permission denial report the blocked operation; never retry equivalent spellings or replace executable validation with manual full-file inspection. Reuse identical source-bound gate evidence; report any independently required unavailable check as BLOCKED. Return QAResult only; the Orchestrator owns canonical artifacts.",
     }[resolved_base]
@@ -549,6 +555,8 @@ def harness_templates(
     extra_models: list[dict] | None = None,
     allowed_providers: list[str] | None = None,
 ) -> dict[str, str]:
+    if orchestrator_model == "auto":
+        orchestrator_model = None
     if harness == "opencode":
         templates = {
             "opencode.json": json.dumps({"$schema": "https://opencode.ai/config.json", "default_agent": "orchestrator", "skills": {"paths": ["~/.agents/skills/tlc-spec-driven", "~/.agents/skills/caveman", ".agent-managed/agent-engineering-framework/skills"]}}, indent=2) + "\n",
@@ -559,6 +567,22 @@ def harness_templates(
         orchestrator_provider = model_catalog.normalize_provider(
             selected_orchestrator.split("/", 1)[0] if "/" in selected_orchestrator else "opencode", "opencode",
         )
+        if allowed_providers is not None and orchestrator_provider not in allowed_providers:
+            if orchestrator_model:
+                fail(f"PROVIDER_MISMATCH: {orchestrator_model!r} is not in the allowed providers {allowed_providers}")
+            # Secondary harnesses have no primary lock, but must still obey policy.
+            candidates = [value for value in (extra_models or []) if value.get("provider") in allowed_providers]
+            if "openai" in allowed_providers:
+                candidates.append({"id": "openai/gpt-5.6-sol", "provider": "openai", "classes": ["strong-coding"],
+                    **model_catalog.descriptor_fields(classes=["strong-coding"], capabilities=["coding"], source="configured")})
+            try:
+                selected = ModelRouter([model_catalog.descriptor_from_entry(value) for value in candidates]).route("orchestrator", "auto", provider_order=tuple(allowed_providers)).selected
+            except NoCapableModel:
+                # Discovery may not have run yet. Never install a disallowed default.
+                selected_orchestrator = candidates[0]["id"] if candidates else "auto"
+                orchestrator_provider = candidates[0]["provider"] if candidates else allowed_providers[0]
+            else:
+                selected_orchestrator, orchestrator_provider = selected.model_id, selected.provider
         planner_model = "opencode/muse-spark-1.3-contributor-free"
         if allowed_providers is not None:
             if orchestrator_provider in allowed_providers:
@@ -603,13 +627,24 @@ def harness_templates(
             roles = (*roles, *extra_roles)
         routing_map = json.loads(templates["routing.json"])
         routing_map["policy"] = ROUTING_POLICY_REFERENCE
+        routing_map["reviewPairs"] = {
+            "opencode/mimo-v2.5-free": ["opencode/nemotron-3-ultra-free"],
+            "opencode/big-pickle": ["opencode/nemotron-3-ultra-free"],
+            "opencode/muse-spark-1.3-contributor-free": ["opencode/nemotron-3-ultra-free"],
+            "openai/gpt-5.6-luna": ["openai/gpt-5.6-terra"],
+            "openai/gpt-5.5": ["openai/gpt-5.6-terra"],
+            "openai/gpt-5.6-sol": ["openai/gpt-5.6-terra"],
+        }
         templates["routing.json"] = json.dumps(routing_map, indent=2) + "\n"
         templates.update({f"agents/{file_role}.md": opencode_agent(file_role, mode, model, readonly, profile=profile, provider=provider, base_role=base_role) for file_role, base_role, mode, model, readonly, provider in roles})
+        for relative in ("agents/orchestrator.md", "agents/planner.md"):
+            templates[relative] = templates[relative].replace('model: "auto"\n', '')
         return templates
     if harness == "codex":
         routes = {
             "schemaVersion": 1,
             "policy": ROUTING_POLICY_REFERENCE,
+            "reviewPairs": {"gpt-5.6-luna": ["gpt-5.6-terra"], "gpt-5.5": ["gpt-5.6-terra"], "gpt-5.6-sol": ["gpt-5.6-terra"]},
             "modelClasses": {
                 "cost-efficient-coding": {"agent": "developer-low", "model": "gpt-5.6-luna", "reasoningEffort": "low", "provider": "openai"},
                 "balanced-coding": {"agent": "developer-medium", "model": "gpt-5.5", "reasoningEffort": "low", "provider": "openai"},
@@ -648,6 +683,7 @@ def harness_templates(
         return templates
     if harness == "claude":
         routes = portable_harness_routes("claude", "sonnet", strongest="opus", cheapest="haiku")
+        routes["reviewPairs"] = {"haiku": ["sonnet", "opus"], "sonnet": ["opus"]}
         templates = {"routing.json": json.dumps(routes, indent=2) + "\n"}
         role_models = {"orchestrator": orchestrator_model or "opus", "planner": "sonnet", "developer-low": "haiku", "developer": "sonnet", "developer-high": "opus", "reviewer": "sonnet", "qa": "haiku"}
         for role, model in role_models.items():
@@ -696,6 +732,8 @@ def adapter_template_options(harness: str, data: dict, catalog: dict | None) -> 
     """
     policy = manifest_provider(data)
     strict_allowed = policy["allowed"] if policy.get("strict") else None
+    if strict_allowed and policy.get("order"):
+        strict_allowed = list(policy["order"])
     return {
         "extra_models": adapter_extra_models(harness, data, catalog) or None,
         "allowed_providers": strict_allowed,
@@ -914,12 +952,12 @@ def parse_manifest(root: Path) -> dict:
     default_provider = provider_settings.get("default")
     allowed_providers = provider_settings.get("allowed")
     strict_provider = provider_settings.get("strict", default_provider is not None or allowed_providers is not None)
-    if default_provider is not None and default_provider not in MANIFEST_PROVIDERS:
+    if default_provider is not None and default_provider not in (*MANIFEST_PROVIDERS, "auto"):
         fail(f"manifest provider.default must be one of {', '.join(MANIFEST_PROVIDERS)}")
     if allowed_providers is not None:
         if not isinstance(allowed_providers, list) or not allowed_providers or any(item not in MANIFEST_PROVIDERS for item in allowed_providers):
             fail(f"manifest provider.allowed must be a non-empty list of {', '.join(MANIFEST_PROVIDERS)}")
-        if default_provider is not None and default_provider not in allowed_providers:
+        if default_provider not in {None, "auto"} and default_provider not in allowed_providers:
             fail("manifest provider.default must be listed in provider.allowed")
     if not isinstance(strict_provider, bool):
         fail("manifest provider.strict must be boolean")
@@ -938,22 +976,16 @@ def parse_manifest(root: Path) -> dict:
             fail(f"routing.policy file missing: {relative_policy.as_posix()}")
         os.environ["AGENT_FRAMEWORK_ROUTING_POLICY"] = str(project_policy)
         os.environ["AGENT_FRAMEWORK_MANIFEST_ROUTING_POLICY"] = str(project_policy)
+    try:
+        activity_runtime.manifest_provider_policy(data)
+    except ValueError as error:
+        fail(str(error))
     return data
 
 
 def manifest_provider(manifest: dict) -> dict:
     """Normalized project provider policy with safe legacy defaults."""
-    settings = manifest.get("provider") or {}
-    if not isinstance(settings, dict):
-        settings = {}
-    default = settings.get("default")
-    allowed = settings.get("allowed")
-    strict = settings.get("strict", default is not None or allowed is not None)
-    return {
-        "default": default,
-        "allowed": list(allowed) if isinstance(allowed, list) else None,
-        "strict": bool(strict),
-    }
+    return activity_runtime.manifest_provider_policy(manifest)
 
 
 def provider_block_text(default: str | None, allowed: list[str] | None, strict: bool) -> str:
@@ -1294,15 +1326,18 @@ def write_manifest(
     if orchestrator_model:
         text = replace_manifest_value(text, "orchestrator_model", json.dumps(orchestrator_model))
     if provider_default is not None or provider_allowed is not None or provider_strict is not None:
-        if provider_default is not None and provider_default not in MANIFEST_PROVIDERS:
+        if provider_default is not None and provider_default not in (*MANIFEST_PROVIDERS, "auto"):
             fail(f"unsupported provider: {provider_default}")
         allowed = provider_allowed if provider_allowed is not None else ([provider_default] if provider_default else None)
         if allowed is not None and any(item not in MANIFEST_PROVIDERS for item in allowed):
             fail(f"unsupported provider in allowed list: {allowed}")
-        if provider_default is not None and allowed is not None and provider_default not in allowed:
+        if provider_default not in {None, "auto"} and allowed is not None and provider_default not in allowed:
             fail("provider default must be listed in provider allowed")
         strict = provider_strict if provider_strict is not None else True
+        previous_order = (load_toml(path).get("provider") or {}).get("order") if path.is_file() else None
         text = replace_provider_block(text, provider_default, allowed, strict)
+        if previous_order and allowed and set(previous_order) == set(allowed):
+            text = text.replace("[provider]\n", "[provider]\norder = " + json.dumps(previous_order) + "\n", 1)
     elif preserve_provider:
         pass
     path.write_text(text, encoding="utf-8")
@@ -1478,6 +1513,8 @@ def ensure_model_catalog(root: Path, data: dict, args: argparse.Namespace, *, fo
 
 def select_orchestrator_model(root: Path, data: dict, catalog: dict, requested: str | None) -> str:
     configured = requested or data.get("orchestrator_model")
+    if configured == "auto":
+        configured = None
     primary = data["harnesses"][0]
     policy = manifest_provider(data)
     allowed = policy.get("allowed")
@@ -1500,7 +1537,7 @@ def select_orchestrator_model(root: Path, data: dict, catalog: dict, requested: 
             fail(f"ORCHESTRATOR_UNAVAILABLE: {configured!r} lacks required reasoning/tools metadata")
         return str(configured)
     try:
-        decision = ModelRouter([model_catalog.descriptor_from_entry(value) for value in available]).route("orchestrator", "auto")
+        decision = ModelRouter([model_catalog.descriptor_from_entry(value) for value in available]).route("orchestrator", "auto", provider_order=policy["order"])
     except NoCapableModel:
         allowed_text = f" allowed {allowed}" if allowed else ""
         fail(f"ORCHESTRATOR_UNAVAILABLE: no{allowed_text} model meets reasoning/tools requirements for {primary}")
@@ -1546,7 +1583,15 @@ def preflight_reinstall_catalog(
         staged = Path(raw)
         for harness in harnesses:
             staged_allowed = provider_policy["allowed"] if provider_policy and harness == "opencode" else None
-            for relative, content in harness_templates(harness, profile=profile, allowed_providers=staged_allowed).items():
+            for relative, content in harness_templates(harness, profile=profile).items():
+                if relative != "routing.json":
+                    continue
+                if staged_allowed is not None:
+                    mapping = json.loads(content)
+                    for family in ("modelClasses", "reviewClasses", "qaClasses"):
+                        for entry in mapping.get(family, {}).values():
+                            entry["candidates"] = [option for option in entry.get("candidates", []) if option.get("provider") in staged_allowed]
+                    content = json.dumps(mapping)
                 target = staged / HARNESS_DIRS[harness] / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
@@ -1555,6 +1600,7 @@ def preflight_reinstall_catalog(
             value = model_catalog.build_catalog(
                 staged, harnesses, discover=discover,
                 providers_hint=catalog_providers_hint(provider_policy),
+                discovery_root=root,
             )
             errors = model_catalog.validate_catalog(value, harnesses)
             if errors:
@@ -1658,7 +1704,7 @@ def managed_command(workflow: str, description: str, hook: str | None = None) ->
         "Intent or feature reference: `$ARGUMENTS`.",
         "Optional execution-provider selector: `<feature-or-intent> [auto|openai|opencode|openrouter|copilot|claude|jarvix-gateway]` or `--provider=<name>`.",
         f"Before any Task dispatch, run `agent-kit {workflow} $ARGUMENTS --harness opencode --propose --json`, present the proposal, and dispatch only an explicitly approved DispatchPlan.",
-        "Provider is a hard dispatch constraint: resolve before Task; dispatch only the exact returned `exec.agent` with `PROVIDER: exec.provider`. If this cannot be done, stop without a production dispatch.",
+        "Provider is a hard dispatch constraint. Use `agent-kit dispatch run --plan <id> --role <role> --json` for the approved per-invocation model/provider. Native Task uses loaded agent configuration and cannot assume a model override; include PROVIDER and require effective receipt evidence. Never rewrite agents, routing or gates during fallback.",
     ]
     if hook:
         lines.append(f"Project-owned post-workflow hook: `{hook}`.")
@@ -2172,12 +2218,20 @@ def command_init(args: argparse.Namespace) -> None:
     if args.force:
         configured_orchestrator = (
             existing.get("orchestrator_model")
-            if existing is not None and not args.harness and args.orchestrator_model is None
+            if existing is not None and harnesses[0] == existing["harnesses"][0] and args.orchestrator_model is None
             else None
         )
+        # A lock outside a newly requested provider allowlist cannot survive the
+        # provider change; reselect within the new boundary instead of failing.
+        if configured_orchestrator and requested_provider is not None and "/" in str(configured_orchestrator):
+            locked_provider = model_catalog.normalize_provider(str(configured_orchestrator).split("/", 1)[0], harnesses[0])
+            if locked_provider not in (provider_allowed or []):
+                configured_orchestrator = None
         preflight_policy: dict | None = None
         if effective_provider:
-            preflight_policy = {"default": effective_provider, "allowed": [effective_provider], "strict": True}
+            preflight_policy = {"default": effective_provider, "allowed": provider_allowed, "strict": provider_strict}
+            if requested_provider is None and existing_policy.get("order"):
+                preflight_policy["order"] = existing_policy["order"]
         staged_catalog, staged_catalog_status, staged_orchestrator = preflight_reinstall_catalog(
             root, profile, harnesses, args, configured_orchestrator, provider_policy=preflight_policy,
         )
@@ -2814,6 +2868,8 @@ def command_catalog(args: argparse.Namespace) -> None:
 
 def print_model_proposal(proposal: dict) -> None:
     print(f"MODEL_PROPOSAL: {proposal['proposalId']} harness={proposal['harness']} provider={proposal['provider']}")
+    if proposal.get("providerOrder"):
+        print("PROVIDER_ORDER: " + " -> ".join(proposal["providerOrder"]))
     print("ROLE\tRECOMMENDED\tPROVIDER\tEFFORT\tESTIMATE\tFLOOR")
     for role in proposal["roles"]:
         recommended = role["recommended"]
@@ -2866,6 +2922,13 @@ def interactive_model_approval(proposal: dict) -> list[str] | None:
 def command_activity(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     data = parse_manifest(root)
+    if args.provider_order:
+        if args.approve:
+            fail("--provider-order applies to a new proposal, not an existing approval")
+        if args.provider not in {None, "auto"}:
+            fail("--provider-order requires --provider auto")
+        data["provider"] = {**data.get("provider", {}), "order": args.provider_order}
+        args.provider = "auto"
     os.environ["AGENT_FRAMEWORK_CONSUMER_ROOT"] = str(root)
     try:
         pending = activity_runtime.pending_capacity(root, args.target) if args.command == "continue" and args.target else None
@@ -2900,7 +2963,7 @@ def command_activity(args: argparse.Namespace) -> None:
     elif value.get("kind") == "ModelProposal":
         print_model_proposal(value)
     elif value.get("kind") == "CapacityWait":
-        print(f"CAPACITY_WAITING: plan={value['planId']} role={value['role']}; rerun continue with --yes to retry")
+        print(f"CAPACITY_WAITING: plan={value['planId']} role={value['role']}; exhausted candidates stay excluded; create and approve a new proposal after capacity recovers")
     else:
         print(f"DISPATCH_PLAN: {value['planId']} APPROVED")
 
@@ -2914,7 +2977,7 @@ def command_dispatch(args: argparse.Namespace) -> None:
         elif args.dispatch_command == "run":
             value = activity_runtime.run_dispatch(root, args.plan, args.role, dry_run=args.dry_run, timeout=args.timeout)
         elif args.dispatch_command == "next-fallback":
-            failure = {"kind": args.failure_kind, "scope": "model"} if args.failure_kind else None
+            failure = {"kind": args.failure_kind, "scope": "provider" if args.failure_kind in {"authentication", "credits_exhausted"} else "model"} if args.failure_kind else None
             if failure and args.retry_after is not None:
                 failure["retryAfterSeconds"] = str(args.retry_after)
             value = activity_runtime.next_fallback(root, args.plan, args.role, args.failed_model, failure=failure)
@@ -3105,6 +3168,7 @@ def main() -> None:
         activity = sub.add_parser(workflow)
         activity.add_argument("target", nargs="?")
         activity.add_argument("--provider", choices=("auto", *MANIFEST_PROVIDERS), default=None, help="execution provider; omitted uses the project default when configured")
+        activity.add_argument("--provider-order", nargs="+", metavar="PROVIDER", help="activity-local order of all authorized providers; implies auto")
         activity.add_argument("--harness", choices=SUPPORTED_HARNESSES)
         activity.add_argument("--propose", action="store_true")
         activity.add_argument("--approve")

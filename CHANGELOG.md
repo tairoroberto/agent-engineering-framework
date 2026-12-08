@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Restore runtime-selection contracts that were documented and tested but missing from `main`: `review_pairs` (Reviewer must be a different, explicitly stronger model; missing pair blocks with `REVIEW_PAIR_REQUIRED`), `provider.order` consumption priority and `--provider-order`, provider-scoped `credits_exhausted`/`authentication` failover, proposal/plan `contractHash` integrity, configuration fingerprint invalidation, preserved persisted QA requirements on sync, serialized CLI dispatch and unverified model/effort receipts.
+- Accept `jarvix-gateway` as a manifest provider and ship default `reviewPairs` in generated OpenCode, Codex and Claude routing.
+- When the router's cheapest Developer has no declared review pair, propose the next eligible Developer that has one instead of blocking.
+- `init --force --provider <name>` reselects an orchestrator lock that falls outside the new provider allowlist.
+- Consumers: run `agent-kit sync`, then declare `[review_pairs]` or `reviewCapability` metadata for project models; approve a new proposal afterwards.
+
 ## 1.9.0
 
 - Add shadow-only Decision Plane contracts, policy, audit, and loop lifecycle: the plane observes and records without changing dispatched execution or routing.

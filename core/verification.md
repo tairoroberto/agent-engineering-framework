@@ -54,6 +54,24 @@ The Orchestrator must retain the scoped PASS/FAIL evidence and schedule the
 unrelated task or a clean-worktree gate separately. If ownership cannot be
 shown, treat the gate as BLOCKED rather than guessing.
 
-Reviewer checks requirement fit, correctness, architecture, regression, unnecessary complexity, and relevant security/data/concurrency concerns. It returns one complete evidence-bearing finding batch per round: `BLOCKER`, `MAJOR`, or `MINOR`. BLOCKER/MAJOR may reopen Developer; MINOR records an observation but does not reopen automatically. Verifier checks test/build/analyze/lint/acceptance and failure behavior. High-risk work requires independent reviewer plus adversarial verification where feasible. Missing required execution is BLOCKED, never PASS. Preserve evidence across harnesses; re-run only stale or changed-scope evidence.
+Default formal execution is Developer -> fresh independent Reviewer -> closure.
+Developer executes selected tests and gates. Reviewer uses a different model
+with higher explicit review capability or a project-approved stronger pair;
+price and model names are not capability evidence. Its single review includes
+requirement fit, correctness, test adequacy, regressions, architecture, security,
+data/concurrency concerns and adversarial scenarios relevant to the risk.
+Return one evidence-bearing `BLOCKER`/`MAJOR`/`MINOR` batch per round.
+BLOCKER/MAJOR may reopen Developer; MINOR does not reopen automatically.
+
+QA is an exception for explicit independent execution, critical security
+acceptance or real environment/device/backend validation. Declare the required
+depth in task Verification (`qa-targeted` or `qa-adversarial`); risk alone
+does not add another agent. Run one QA at the required depth, never ordinary QA
+then adversarial QA then unconditional re-review. Material fixes invalidate
+only affected gates/review evidence. Previously persisted required verification
+is retained on sync until explicitly reconciled by the project state owner.
+Missing required execution is BLOCKED, never PASS. Stronger review does not
+substitute for an explicitly required independent run. Preserve scoped evidence
+across harnesses and rerun only stale or changed-scope checks.
 
 QA may reuse Developer PASS evidence for unchanged scoped content, command and gate kind. Use the existing gate ledger and source fingerprints; do not add another evidence store. Independently required execution still requires an independent receipt. A JSON parse cannot be replaced by reading object closures. A denied check is BLOCKED unless valid reusable evidence satisfies that requirement. Stop equivalent command retries after denial and report the missing capability.

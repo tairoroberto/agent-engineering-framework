@@ -1059,6 +1059,8 @@ class AgentKitTest(unittest.TestCase):
             root = Path(raw) / "consumer"
             root.mkdir()
             self.run_cli(root, "init", "--profile", "generic")
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text(re.sub(r'^orchestrator_model = .*$', 'orchestrator_model = "openai/gpt-5.6-sol"', manifest.read_text(), flags=re.MULTILINE))
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             tasks = feature / "tasks.md"
@@ -1144,7 +1146,9 @@ class AgentKitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
             root.mkdir()
-            self.run_cli(root, "init", "--profile", "generic", "--harness", "opencode")
+            self.run_cli(root, "init", "--profile", "generic")
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text(re.sub(r'^orchestrator_model = .*$', 'orchestrator_model = "opencode/nemotron-3-ultra-free"', manifest.read_text(), flags=re.MULTILINE))
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text(
@@ -1218,7 +1222,9 @@ class AgentKitTest(unittest.TestCase):
                 'echo "{}"\n'
             ))
             env = {**os.environ, "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")}
-            self.run_cli(root, "init", "--profile", "generic", "--harness", "opencode", env=env)
+            self.run_cli(root, "init", "--profile", "generic")
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text(re.sub(r'^orchestrator_model = .*$', 'orchestrator_model = "opencode/nemotron-3-ultra-free"', manifest.read_text(), flags=re.MULTILINE))
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text("### T1: update a document\n**Complexity**: LOW\n**Risk**: LOW\n", encoding="utf-8")
@@ -1264,12 +1270,14 @@ class AgentKitTest(unittest.TestCase):
             developer["approvedFallbacks"] = []
             developer["fallbackOrder"] = []
             stored.write_text(json.dumps(constrained), encoding="utf-8")
-            self.write_fake_executable(fake_bin, "opencode", 'echo "Free usage exceeded, wait 2 minutes"; exit 1\n')
-            waiting = json.loads(self.run_cli(
-                root, "dispatch", "run", "--plan", plan["planId"], "--role", "developer", "--json", env=env,
-            ).stdout)
-            self.assertEqual("WaitingForCapacity", waiting["kind"])
-            self.assertEqual("120", waiting["wait"]["retryAfterSeconds"])
+            invalid = self.run_cli(root, "dispatch", "run", "--plan", plan["planId"], "--role", "developer", "--json", env=env, check=False)
+            self.assertIn("PLAN_INTEGRITY", invalid.stderr)
+            stored.write_text(json.dumps(plan), encoding="utf-8")
+            developer = next(item for item in plan["roles"] if item["role"] == "developer")
+            for model in [developer["model"], *developer["approvedFallbacks"]]:
+                waiting = json.loads(self.run_cli(root, "dispatch", "next-fallback", "--plan", plan["planId"], "--role", "developer", "--failed-model", model, "--failure-kind", "quota", "--retry-after", "120", "--json", env=env).stdout)
+            self.assertEqual("CapacityWait", waiting["kind"])
+            self.assertEqual("120", waiting["retryAfterSeconds"])
             discovered = json.loads(self.run_cli(root, "continue", "T1", "--json", env=env).stdout)
             self.assertEqual("CapacityWait", discovered["kind"])
 
@@ -1839,10 +1847,13 @@ class AgentKitTest(unittest.TestCase):
         self, root: Path, *args: str, check: bool = True,
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [str(CLI), "--root", str(root), *args], check=check,
-            text=True, capture_output=True, env=env,
+        result = subprocess.run(
+            [str(CLI), "--root", str(root), *args], check=False,
+            text=True, capture_output=True, env=env, timeout=60,
         )
+        if check and result.returncode:
+            self.fail(f"CLI failed: {result.args}\n{result.stdout}\n{result.stderr}")
+        return result
 
     def run_cli_tty(
         self, root: Path, *args: str, response: str,

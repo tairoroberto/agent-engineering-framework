@@ -126,6 +126,14 @@ def descriptor_from_entry(entry: dict[str, Any]) -> ModelDescriptor:
     )
 
 
+DESCRIPTOR_OVERRIDE_FIELDS = frozenset({
+    "displayName", "inputCostPer1MTokens", "outputCostPer1MTokens", "reasoningCostPer1MTokens",
+    "costTier", "reasoningCapability", "codingCapability", "reviewCapability", "toolCapability",
+    "contextWindow", "maxOutputTokens", "supportsTools", "supportsReasoning", "supportsStructuredOutput",
+    "speedTier", "availability",
+})
+
+
 def apply_metadata_overrides(entries: list[dict[str, Any]], overrides: Any) -> list[dict[str, Any]]:
     """Apply project-owned catalog metadata in one place.
 
@@ -134,12 +142,7 @@ def apply_metadata_overrides(entries: list[dict[str, Any]], overrides: Any) -> l
     """
     if not isinstance(overrides, dict):
         return entries
-    allowed = {
-        "displayName", "inputCostPer1MTokens", "outputCostPer1MTokens", "reasoningCostPer1MTokens",
-        "costTier", "reasoningCapability", "codingCapability", "reviewCapability", "toolCapability",
-        "contextWindow", "maxOutputTokens", "supportsTools", "supportsReasoning", "supportsStructuredOutput",
-        "speedTier", "availability",
-    }
+    allowed = DESCRIPTOR_OVERRIDE_FIELDS
     result: list[dict[str, Any]] = []
     for entry in entries:
         updated = dict(entry)
@@ -497,13 +500,13 @@ def provider_discovery_status(root: Path, harness: str, provider: str) -> dict[s
     return {"harness": harness, "provider": provider, "state": "no-models" if source else "provider-unavailable", "models": []}
 
 
-def build_catalog(root: Path, harnesses: list[str], *, discover: bool = True, providers_hint: list[str] | None = None) -> dict[str, Any]:
+def build_catalog(root: Path, harnesses: list[str], *, discover: bool = True, providers_hint: list[str] | None = None, discovery_root: Path | None = None) -> dict[str, Any]:
     catalog_harnesses: dict[str, Any] = {}
     for harness in harnesses:
         configured = configured_models(root, harness)
         by_key = {(entry["provider"], entry["id"]): entry for entry in configured}
         discovery_diagnostics: dict = {}
-        discovered, discovery_source = discover_models(root, harness, providers_hint=providers_hint, diagnostics=discovery_diagnostics) if discover else ([], None)
+        discovered, discovery_source = discover_models(discovery_root or root, harness, providers_hint=providers_hint, diagnostics=discovery_diagnostics) if discover else ([], None)
         discovered_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         for item in discovered:
             model = item["id"] if isinstance(item, dict) else str(item)
@@ -585,6 +588,8 @@ def validate_catalog(value: Any, harnesses: list[str] | None = None) -> list[str
             if not isinstance(model, dict) or not isinstance(model.get("id"), str) or not isinstance(model.get("provider"), str):
                 errors.append(f"model catalog has invalid model for {harness}")
                 continue
+            if harness == "opencode" and "/" in model["id"] and normalize_provider(model["id"].split("/", 1)[0], harness) != model["provider"]:
+                errors.append(f"model catalog provider disagrees with native endpoint: {model['id']}")
             if not isinstance(model.get("classes"), list) or not isinstance(model.get("capabilities"), list):
                 errors.append(f"model catalog lacks capabilities/classes for {harness}:{model.get('id')}")
             if not isinstance(model.get("available"), bool) or not isinstance(model.get("costUnknown"), bool):

@@ -48,6 +48,13 @@ class ModelRouterTest(unittest.TestCase):
         with self.assertRaises(NoCapableModel):
             router.route("developer", "openai")
 
+    def test_provider_priority_precedes_cost_without_weakening_capability(self) -> None:
+        router = ModelRouter((model('cheap', provider='gateway', price=(1, 1)), model('preferred', provider='copilot', price=(10, 10))))
+        decision = router.route('developer', 'auto', provider_order=['copilot', 'gateway'])
+        self.assertEqual('preferred', decision.selected.model_id)
+        self.assertEqual(2, len(decision.eligible))
+        self.assertEqual('cheap', router.route('developer', 'gateway', provider_order=['copilot', 'gateway']).selected.model_id)
+
     def test_known_pricing_uses_expected_execution_cost(self) -> None:
         low_input_high_output = model("output-heavy", price=(1, 100))
         balanced = model("balanced", price=(4, 4))

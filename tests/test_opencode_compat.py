@@ -16,6 +16,66 @@ kit = SourceFileLoader("agent_kit_compat", str(ROOT / "bin/agent-kit")).load_mod
 
 
 class OpenCodeCompatibilityTest(unittest.TestCase):
+    def test_reinstall_manifest_preserves_authorized_provider_order(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / '.agent-framework.toml'
+            path.write_text('[provider]\ndefault = "auto"\nallowed = ["copilot", "jarvix-gateway"]\norder = ["jarvix-gateway", "copilot"]\nstrict = true\n')
+            kit.write_manifest(root, 'flutter', ['opencode', 'copilot'], force=True,
+                provider_default='auto', provider_allowed=['copilot', 'jarvix-gateway'], provider_strict=True)
+            self.assertEqual(['jarvix-gateway', 'copilot'], kit.load_toml(path)['provider']['order'])
+
+    def test_secondary_opencode_orchestrator_uses_an_authorized_model(self):
+        model = {'id': 'jarvix-gateway/gpt-6.1-sol', 'provider': 'jarvix-gateway',
+            'classes': ['strong-coding'], 'reasoningCapability': 'high',
+            'toolCapability': 'high', 'supportsReasoning': True, 'supportsTools': True}
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            data = {'harnesses': ['copilot', 'opencode'], 'profile': 'flutter',
+                'orchestrator_model': 'copilot/control',
+                'provider': {'default': 'auto', 'allowed': ['copilot', 'jarvix-gateway'], 'strict': True}}
+            lock = {'harnesses': {'opencode': {'models': [model]}}}
+            kit.sync_harness_adapters(root, data, **kit.adapter_template_options('opencode', data, lock))
+            text = (root / '.opencode/agents/orchestrator.md').read_text()
+            self.assertIn('model: "jarvix-gateway/gpt-6.1-sol"', text)
+            self.assertIn('provider=jarvix-gateway', text)
+            self.assertNotIn('opencode/nemotron', text)
+
+    def test_auto_orchestrator_selects_by_authorized_provider_order(self):
+        models = [{'id': f'{provider}/control', 'provider': provider,
+            'reasoningCapability': 'high', 'toolCapability': 'high',
+            'supportsReasoning': True, 'supportsTools': True} for provider in ('opencode', 'jarvix-gateway', 'copilot')]
+        data = {'harnesses': ['opencode'], 'orchestrator_model': 'auto',
+            'provider': {'default': 'auto', 'allowed': ['copilot', 'jarvix-gateway'],
+                'order': ['copilot', 'jarvix-gateway'], 'strict': True}}
+        lock = {'harnesses': {'opencode': {'models': models}}}
+        self.assertEqual('copilot/control', kit.select_orchestrator_model(ROOT, data, lock, None))
+        data['orchestrator_model'] = 'jarvix-gateway/control'
+        self.assertEqual('jarvix-gateway/control', kit.select_orchestrator_model(ROOT, data, lock, None))
+        data['orchestrator_model'] = 'opencode/control'
+        with self.assertRaises(SystemExit) as error:
+            kit.select_orchestrator_model(ROOT, data, lock, None)
+        self.assertEqual(2, error.exception.code)
+
+    def test_reinstall_discovers_in_consumer_but_keeps_generated_config_staged(self):
+        import argparse
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / 'opencode.json').write_text('{"provider":{"corporate":{}}}')
+            before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+            args = argparse.Namespace(reuse_model_lock=False, discover_models=True, orchestrator_model=None)
+            calls = []
+            def discover(directory, harness, **kwargs):
+                calls.append((directory, harness))
+                self.assertEqual(root, directory)
+                return [{'id': 'github-copilot/example', 'provider': 'copilot'}], 'harness'
+            with patch.object(catalog, 'discover_models', side_effect=discover), patch.object(kit, 'select_orchestrator_model', return_value='auto'):
+                value, _, _ = kit.preflight_reinstall_catalog(root, 'flutter', ['copilot', 'opencode'], args, None,
+                    {'default': 'copilot', 'allowed': ['copilot'], 'strict': True})
+            self.assertEqual([(root, 'copilot'), (root, 'opencode')], calls)
+            self.assertTrue(value['harnesses']['opencode']['models'])
+            self.assertEqual(before, {path: path.read_bytes() for path in root.rglob('*') if path.is_file()})
+
     def test_version_detection_accepts_both_release_formats_and_rejects_noise(self):
         for text, expected in (("1.2.3\n", 1), ("opencode v2.1.2", 2),
                                ("2.0.0-beta.4", 2), ("not installed", None),
@@ -115,7 +175,7 @@ class OpenCodeCompatibilityTest(unittest.TestCase):
         route = {"harness": "opencode", "agent": "developer", "model": "openai/gpt-5.5", "provider": "openai"}
         for major in (1, 2):
             with self.subTest(major=major), patch.object(compat, "installed_major", return_value=major), patch.object(activity.shutil, "which", return_value="/bin/opencode"):
-                command = activity.execution_command(ROOT, route, {})
+                command = activity.execution_command(ROOT, {**route, "provider": "openai"}, {})
                 self.assertEqual(major == 2, "--standalone" in command)
                 self.assertEqual("openai/gpt-5.5", command[command.index("--model") + 1])
                 self.assertTrue(command[-1].startswith("PROVIDER: openai\n\n"))

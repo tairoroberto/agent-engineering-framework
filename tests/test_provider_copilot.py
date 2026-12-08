@@ -59,7 +59,17 @@ class CopilotProviderTest(unittest.TestCase):
             *extra,
         )
 
-    def write_task(self, root: Path, task: str = "T33") -> None:
+    def declare_reviewer(self, root: Path, reviewer: str, models: str) -> None:
+        """Operator-declared review fit: a missing pair blocks selection by design."""
+        lines = ["", "[review_pairs]"]
+        others = [model for model in models.split(",") if model.startswith("github-copilot/") and model != reviewer]
+        lines += [f'"{model}" = ["{reviewer}"]' for model in others]
+        with (root / ".agent-framework.toml").open("a", encoding="utf-8") as manifest:
+            manifest.write("\n".join(lines) + "\n")
+
+    def write_task(self, root: Path, task: str = "T33", *, reviewer: str | None = "github-copilot/claude-opus-4.1", models: str = COPILOT_FIXTURE_MODELS) -> None:
+        if reviewer:
+            self.declare_reviewer(root, reviewer, models)
         feature = root / ".specs" / "features" / "checkout"
         feature.mkdir(parents=True, exist_ok=True)
         (feature / "tasks.md").write_text(
@@ -403,7 +413,7 @@ class CopilotProviderTest(unittest.TestCase):
                 models=USER_FIXTURE_MODELS,
             )
             self.assertIn("DOCTOR: PASS", result.stdout)
-            self.write_task(root)
+            self.write_task(root, reviewer="github-copilot/gpt-5.3-codex", models=USER_FIXTURE_MODELS)
             proposal = json.loads(self.run_cli(
                 root, "route", "simulate", "T33", "--workflow", "continue",
                 "--harness", "opencode", "--provider", "copilot", "--json",

@@ -245,6 +245,99 @@ class EnvironmentContext:
         )
 
 
+@dataclass(frozen=True)
+class PreflightBlocker:
+    """One stable, actionable task-runtime blocker."""
+
+    reason: str
+    remedy: str
+    path: str | None = None
+
+    def to_dict(self) -> dict[str, str | None]:
+        return {"reason": self.reason, "remedy": self.remedy, "path": self.path}
+
+
+@dataclass(frozen=True)
+class TaskPreflight:
+    """Secret-free readiness facts for one explicitly enabled task dispatch."""
+
+    ready: bool
+    mode: str
+    blockers: tuple[PreflightBlocker, ...] = ()
+    commands: tuple[tuple[str, ...], ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ready": self.ready,
+            "mode": self.mode,
+            "blockers": [blocker.to_dict() for blocker in self.blockers],
+        }
+
+
+def _agent_config_path(root: Path, harness: str, agent: str) -> Path:
+    roots = {
+        "opencode": root / ".opencode" / "agents",
+        "codex": root / ".codex" / "agents",
+        "claude": root / ".claude" / "agents",
+        "copilot": root / ".github" / "agents",
+    }
+    return roots.get(harness, root / f".{harness}" / "agents") / f"{agent}.md"
+
+
+def _structured_executable(value: object) -> str | None:
+    if not isinstance(value, str) or not value or any(character.isspace() for character in value):
+        return None
+    if value.startswith("-") or any(character in value for character in (";", "|", "&", ">", "<", "$", "`")):
+        return None
+    return value
+
+
+def preflight_task(
+    context: EnvironmentContext,
+    *,
+    harness: str,
+    agent: str,
+    required_executables: Sequence[str] = (),
+    enabled: bool = True,
+) -> TaskPreflight:
+    """Check declared launch prerequisites without executing a gate or repair."""
+    if not enabled:
+        return TaskPreflight(True, "DISABLED")
+
+    blockers: list[PreflightBlocker] = []
+    harness_path = context.executable_finder(harness)
+    if not harness_path:
+        blockers.append(PreflightBlocker(
+            "HARNESS_MISSING",
+            f"Install or expose the {harness} executable in PATH before dispatch",
+            harness,
+        ))
+
+    config_path = _agent_config_path(context.root, harness, agent)
+    if not config_path.is_file():
+        blockers.append(PreflightBlocker(
+            "AGENT_CONFIG_MISSING",
+            f"Add the selected worktree agent config at {config_path}",
+            str(config_path),
+        ))
+
+    for declared in required_executables:
+        executable = _structured_executable(declared)
+        if executable is None:
+            blockers.append(PreflightBlocker(
+                "TEST_EXECUTABLE_INVALID",
+                "Declare a single executable name or path, not a shell command",
+                None,
+            ))
+        elif not context.executable_finder(executable):
+            blockers.append(PreflightBlocker(
+                "TEST_EXECUTABLE_MISSING",
+                f"Install or expose the required test executable {executable} in PATH",
+                executable,
+            ))
+    return TaskPreflight(not blockers, "ENABLED", tuple(blockers))
+
+
 class EnvironmentRequirement(ABC):
     """Independent requirement contract; implementations are added to one list."""
 

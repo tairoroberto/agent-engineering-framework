@@ -21,13 +21,16 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import catalog, routing, opencode_compat, opencode_observation
+    from . import catalog, routing, environment, opencode_compat, opencode_observation
+    from .environment import EnvironmentContext, preflight_task
     from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
 except ImportError:
+    import environment
     import opencode_compat
     import opencode_observation
     import catalog
     import routing
+    from environment import EnvironmentContext, preflight_task
     from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, compress_tool_output
 try:
     from .decision_shadow import DecisionConfig, observe_post, observe_pre
@@ -246,6 +249,43 @@ def locate_task(root: Path, target: str) -> tuple[Path | None, str | None, str]:
         unfinished = next(iter(tasks), None)
         return path, unfinished, feature
     return None, None, feature or "activity"
+
+
+def _validated_preflight_config(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.get("enabled") is not True:
+        raise ValueError("invalid task preflight metadata")
+    required = value.get("requiredExecutables", [])
+    if not isinstance(required, list) or any(
+        not isinstance(item, str) or environment._structured_executable(item) is None
+        for item in required
+    ):
+        raise ValueError("invalid task preflight metadata")
+    return {"enabled": True, "requiredExecutables": list(required)}
+
+
+def task_preflight_metadata(tasks_path: Path, task_id: str) -> dict[str, Any] | None:
+    """Read only approved preflight fields from the explicitly selected task."""
+    text = tasks_path.read_text(encoding="utf-8")
+    headers = list(routing.TASK_HEADER.finditer(text))
+    header = next((item for item in headers if item.group(1) == task_id), None)
+    if header is None:
+        raise ValueError("selected task was not found")
+    next_section = re.search(r"^###\s+", text[header.end():], re.MULTILINE)
+    end = header.end() + next_section.start() if next_section else len(text)
+    body = text[header.end():end]
+    fields = {name.strip().lower(): value.strip() for name, value in routing.FIELD.findall(body)}
+    setting = fields.get("preflight")
+    required_raw = fields.get("required executables")
+    if setting is None and required_raw is None:
+        return None
+    if setting is None or setting.lower() not in {"enabled", "true", "yes"}:
+        raise ValueError("invalid task preflight metadata")
+    required = [] if required_raw is None else [
+        item.strip() for item in required_raw.split(",") if item.strip()
+    ]
+    return _validated_preflight_config({"enabled": True, "requiredExecutables": required})
 
 
 def load_mapping(root: Path, harness: str) -> dict[str, Any]:
@@ -527,12 +567,14 @@ def create_proposal(
             if isinstance(harness_entry, dict) and isinstance(harness_entry.get("models"), list):
                 harness_entry["models"] = catalog.apply_metadata_overrides(harness_entry["models"], overrides)
     tasks_path, task_id, feature = locate_task(root, target)
+    preflight: dict[str, Any] | None = None
     if tasks_path and task_id:
         tasks, execution = routing.parse_tasks(tasks_path)
         errors = routing.validate_definitions(tasks, execution, routing.load_policy())
         if errors:
             raise ValueError("routing validation failed: " + "; ".join(errors))
         selected_task = tasks[task_id]
+        preflight = task_preflight_metadata(tasks_path, task_id)
         current: dict[str, Any] = {}
         state_path = tasks_path.with_name("state.json")
         if state_path.is_file():
@@ -643,6 +685,7 @@ def create_proposal(
         "availableHarnesses": list(manifest.get("harnesses", [])),
         "inputs": inputs,
         "roles": [{"role": value["role"], "model": value["recommended"]["model"]} for value in roles],
+        "preflight": preflight,
     }
     proposal_id = canonical_hash(identity)[:20]
     proposal = {
@@ -656,6 +699,7 @@ def create_proposal(
         "contextCapsule": capsule,
         "roles": roles,
         "status": "PROPOSED",
+        "preflight": preflight,
     }
     try:
         correlation = decision_pre.get("correlation_id") if isinstance(decision_pre, dict) else None
@@ -828,6 +872,7 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
     if current_inputs(root, proposal) != proposal.get("inputs"):
         raise ValueError("PROPOSAL_STALE: task, state, or catalog changed; generate a new proposal")
     overrides = parse_overrides(override_values)
+    preflight = _validated_preflight_config(proposal.get("preflight"))
     plan_roles: list[dict[str, Any]] = []
     for contract in proposal["roles"]:
         role = contract["role"]
@@ -872,7 +917,10 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
             "contextCapsule": bounded_context_capsule(proposal["contextCapsule"], role),
             "routing": contract.get("routing"),
         })
-    plan_id = canonical_hash({"proposalId": proposal_id, "roles": plan_roles, "inputs": proposal["inputs"]})[:20]
+    plan_id = canonical_hash({
+        "proposalId": proposal_id, "roles": plan_roles, "inputs": proposal["inputs"],
+        "preflight": preflight,
+    })[:20]
     plan = {
         "schemaVersion": 1,
         "kind": "DispatchPlan",
@@ -891,6 +939,7 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         "overrides": overrides,
         "status": "APPROVED",
         "executionPolicy": {"session": "fresh", "resume": False, "fork": False},
+        "preflight": preflight,
     }
     safe_write_json(root / PLANS / f"{plan_id}.json", plan)
     return plan
@@ -985,6 +1034,30 @@ def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]
     raise ValueError(f"HARNESS_UNSUPPORTED: {harness}")
 
 
+def route_preflight(
+    root: Path,
+    route: dict[str, Any],
+    *,
+    required_executables: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Return serialized blockers for an opted-in route, without launching."""
+    base_context = EnvironmentContext.current(root)
+    result = preflight_task(
+        EnvironmentContext(
+            root=root.resolve(),
+            home=Path.home(),
+            runner=base_context.runner,
+            system=base_context.system,
+            architecture=base_context.architecture,
+            executable_finder=shutil.which,
+        ),
+        harness=str(route["harness"]),
+        agent=str(route["agent"]),
+        required_executables=required_executables,
+    )
+    return result.to_dict()
+
+
 def developer_report(reply: str) -> dict[str, str]:
     """Expose only compact report fields to the caller, never to the receipt."""
     report = {}
@@ -1006,14 +1079,31 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
     route = dict(contract)
     attempts: list[dict[str, Any]] = []
     reduce_context = False
+    preflight_config = _validated_preflight_config(plan.get("preflight"))
     while True:
         capsule = current_context_capsule(root, plan, role)
         if reduce_context:
             capsule = reduce_context_capsule(capsule)
+        if dry_run:
+            command = execution_command(root, route, capsule)
+            launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
+            return {"schemaVersion": 1, "kind": "FreshDispatch", "planId": plan_id, "role": role, "capsule": capsule, "launch": launch, "attempts": attempts}
+        if preflight_config is not None:
+            preflight = route_preflight(
+                root, route,
+                required_executables=tuple(preflight_config["requiredExecutables"]),
+            )
+            if not preflight["ready"]:
+                return {
+                    "schemaVersion": 1,
+                    "kind": "PREFLIGHT_BLOCKED",
+                    "planId": plan_id,
+                    "role": role,
+                    "preflight": preflight,
+                    "result": "BLOCKED",
+                }
         command = execution_command(root, route, capsule)
         launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
-        if dry_run:
-            return {"schemaVersion": 1, "kind": "FreshDispatch", "planId": plan_id, "role": role, "capsule": capsule, "launch": launch, "attempts": attempts}
         try:
             completed = subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=timeout, check=False)
             output = (completed.stdout + "\n" + completed.stderr).strip()

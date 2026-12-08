@@ -31,23 +31,25 @@ retry indefinitely. Provider circuit breakers and external failures remain
 separate from this budget.
 
 For formal tasks, use the shared router to derive a portable `modelClass`, then
-resolve it through the active harness `routing.json`. An empty class is a
-routing gap, not proof of model incapability. The resolver automatically checks
-available catalog models with existing adapters in the same role family and
-selects the cheapest eligible one, retaining the task floor, named provider and
-excluded failures. Cost uses published/project rates when known, otherwise the
-declared cost tier; unknown prices are not claimed as measured savings.
-If the catalog model lacks an adapter, stop for installation maintenance;
-`agent-kit sync` regenerates framework-owned candidates and one
-`agent-kit sync --refresh-models` refreshes stale metadata. Do not rewrite
-loaded agents, routing, plugins or gates during failover. Preserve project-owned edits and reconcile
-stale execution contracts. Do not repeatedly refresh or hand-edit task risk,
-provider, required gates or failed-model exclusions to force a match.
- Resolve Reviewer and QA
-through their `reviewClasses` and `qaClasses` with the same provider selector.
-The router prioritizes declared metadata, then valid persisted classification,
-then deterministic inference. Low-confidence inference blocks dispatch instead
-of silently assuming MEDIUM/HIGH. Capability floors can only raise the class.
+resolve it through the active harness `routing.json`; resolve Reviewer and QA
+through `reviewClasses` and `qaClasses` with the same provider selector. The
+router prioritizes declared metadata, then valid persisted classification, then
+deterministic inference. Low-confidence inference blocks dispatch instead of
+silently assuming MEDIUM/HIGH. Capability floors can only raise the class.
+
+Resolver output is classification and discovery, not dispatch authorization.
+An empty class is a routing gap, not proof of model incapability: the resolver
+reports the cheapest eligible catalog model with an existing adapter in the same
+role family, retaining the task floor, named provider and excluded failures.
+Cost uses published/project rates when known, otherwise the declared cost tier;
+unknown prices are not claimed as measured savings. Such candidates execute only
+through an approved proposal. If the catalog model lacks an adapter, stop for
+installation maintenance: `agent-kit sync` regenerates framework-owned
+candidates and one `agent-kit sync --refresh-models` refreshes stale metadata.
+Do not rewrite loaded agents, routing, plugins or gates during failover.
+Preserve project-owned edits and reconcile stale execution contracts. Do not
+repeatedly refresh or hand-edit task risk, provider, required gates or
+failed-model exclusions to force a match.
 
 Every delegated activity starts as a hash-bound `ModelProposal`. The user must
 approve it before it becomes a `DispatchPlan`; per-role overrides never alter
@@ -75,14 +77,16 @@ same floor, but never lower capability, independence, security, or gates.
 A quota, rate-limit, unavailable-model, or context-window response is terminal for that child:
 do not retry it or wait indefinitely. Use only the fallback order already
 approved in the plan, including its eligible provider-local alternatives.
-Repairing an empty class to an already covered capable model needs no extra
-confirmation. A model outside the approved activity still requires a reconciled
-proposal; a named provider stays strict and only `auto` may change provider. If the harness cannot cancel a
-pending child, record it as blocked/cancelled, prevent dependent dispatch, and
-tell the operator the exact UI cancellation needed. The launcher records only
-the failure category and reported retry delay. No candidate creates a
-recoverable capacity wait while classification and required gates stay unchanged;
-it never consumes the code-convergence budget.
+Credit exhaustion or authentication failure excludes that provider for every
+role in the plan; quota and rate limits exclude only the model. Any model outside
+the approved activity requires a new proposal; a named provider stays strict and
+only `auto` may change provider. If the harness cannot cancel a pending child,
+record it as blocked/cancelled, prevent dependent dispatch, and tell the
+operator the exact UI cancellation needed. The launcher records only the
+failure category and reported retry delay. When no approved route remains it
+records a capacity wait while classification and required gates stay
+unchanged; it never consumes the code-convergence budget. Persisted circuits
+keep failed routes excluded, so recovery needs a new approved proposal.
 
 Use `core/communication.md` for instruction clarity and adaptive output. Use
 `core/exploration.md` for evidence-driven exploration and stop conditions.

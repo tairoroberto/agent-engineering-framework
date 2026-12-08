@@ -146,21 +146,23 @@ sessions, transcripts, chain-of-thought, credentials, or secrets.
 
 ## Automatic routing recovery
 
-An empty model class no longer stops a task when the provider has a capable
-model in the catalog and an existing adapter for the same role. Resolution
-selects the cheapest eligible recovery candidate, preserves the provider and
-capability floor, skips excluded failed models, and reports
-`selectionBasis: catalog-recovery`. Review and QA recover within their own role
-families. A stronger discovered OpenCode model now populates supported lower
-coding classes during sync, so a provider need not expose an economy-labelled
-model to implement a small task.
+An empty model class is a routing gap, not proof that no model can do the work.
+When the provider has a capable catalog model with an existing adapter for the
+same role, `routing.py resolve`/`resolve-class` reports the cheapest eligible
+candidate with `selectionBasis: catalog-recovery`, preserving the provider,
+capability floor and excluded failed models. Review and QA recover within their
+own role families. A stronger discovered OpenCode model also populates supported
+lower coding classes during sync, so a provider need not expose an
+economy-labelled model to implement a small task.
 
-Recovery does not rewrite routing files during a read-only resolve command.
-`agent-kit sync` materializes generated routes/agents under existing ownership
-and backup rules; refresh a stale catalog once with `sync --refresh-models`.
-No model ID, capability, price or authentication is invented. If no available
-capable executable candidate remains, report the actual missing capability.
-Approved activity fallback contracts remain enforced.
+Recovery is classification/discovery input, not dispatch authorization. The
+candidate is executed only after it appears in an approved `ModelProposal`, and
+recovered Reviewers still need a valid review pair. A read-only resolve never
+rewrites routing files. `agent-kit sync` materializes generated routes/agents
+under existing ownership and backup rules; refresh a stale catalog once with
+`sync --refresh-models`. No model ID, capability, price or authentication is
+invented. If no capable executable candidate remains, report the actual missing
+capability.
 
 ## Execution convergence
 
@@ -188,8 +190,9 @@ by the harness and are advisory. The observer keeps no commands, paths, or logs.
 
 Reviewer remains read-only, uses a different explicitly stronger model, and
 includes adversarial analysis in one `BLOCKER`/`MAJOR`/`MINOR` batch. QA remains
-non-mutating and is dispatched once at the required depth only for explicit or
-persisted independent acceptance, not merely because risk is HIGH/CRITICAL.
+non-mutating and is dispatched once at the required depth only for declared
+(`qa-targeted`/`qa-adversarial`) or persisted independent acceptance, not merely
+because risk is HIGH/CRITICAL.
 
 Model/provider changes are activity-local operations on an approved dispatch
 contract, not agent/configuration edits. Explicit `--provider auto` can fail over

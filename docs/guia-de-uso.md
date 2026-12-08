@@ -398,8 +398,25 @@ Escolha uma ação:
 agent-kit continue T33 --harness opencode
 ```
 
-Sem `--provider`, o valor é `auto`. O framework usa classificação, piso de
-capacidade, catálogo e histórico de consumo para recomendar cada papel.
+Sem `--provider`, vale o `provider.default` do manifesto; sem default, a
+lista `allowed` (com `strict = true`) é usada como `auto` restrito. O
+framework usa classificação, piso de capacidade, catálogo, `provider.order` e
+histórico de consumo para recomendar cada papel. Com `provider.order`, o
+primeiro provider com modelo elegível é consumido primeiro:
+
+```toml
+[provider]
+allowed = ["copilot", "jarvix-gateway"]
+order = ["copilot", "jarvix-gateway"]
+strict = true
+```
+
+`order` precisa listar todos os providers de `allowed` exatamente uma vez. Para
+inverter a prioridade apenas numa nova proposta:
+
+```bash
+agent-kit continue T33 --provider auto --provider-order jarvix-gateway copilot --propose
+```
 
 Para aprovar automaticamente as recomendações:
 
@@ -452,6 +469,25 @@ agent-kit continue \
 
 É permitido escolher um modelo acima do piso. Um modelo abaixo do piso aparece
 desabilitado e é recusado. Os overrides valem somente para essa atividade.
+
+O Reviewer precisa ser um modelo diferente e mais forte que o Developer. Declare
+isso no manifesto com `review_pairs` (lista explícita por Developer) ou com
+`model_metadata` (`reviewCapability` estritamente maior, ambos declarados):
+
+```toml
+[review_pairs]
+"github-copilot/claude-haiku-5.5" = ["jarvix-gateway/gpt-6.1-sol"]
+
+[model_metadata."jarvix-gateway/gpt-6.1-sol"]
+reviewCapability = "high"
+
+[model_metadata."github-copilot/claude-haiku-5.5"]
+reviewCapability = "low"
+```
+
+Sem par válido, a proposta tenta o próximo Developer elegível que tenha par e,
+se nenhum tiver, retorna `REVIEW_PAIR_REQUIRED`. Um override de Reviewer igual
+ou mais fraco também é recusado, e os fallbacks aprovados mantêm a mesma regra.
 
 Para integração com scripts:
 
@@ -567,14 +603,24 @@ candidatos elegíveis. O histórico nunca reduz pisos, gates ou independência d
 Reviewer/QA.
 
 Quando um modelo aprovado falhar por quota ou indisponibilidade, o Orchestrator
-usa apenas a próxima opção que já estava no plano aprovado. Operação manual para
-diagnóstico:
+usa apenas a próxima opção que já estava no plano aprovado. Falta de crédito
+(`credits_exhausted`) ou falha de autenticação exclui o provider inteiro para
+todos os papéis daquele plano; quota e rate limit excluem só o modelo. Operação
+manual para diagnóstico:
 
 ```bash
 agent-kit dispatch next-fallback \
   --plan <plan-id> \
   --role developer \
   --failed-model <model-id> \
+  --json
+
+# provider sem crédito conhecido
+agent-kit dispatch next-fallback \
+  --plan <plan-id> \
+  --role developer \
+  --failed-model <model-id> \
+  --failure-kind credits_exhausted \
   --json
 ```
 
@@ -741,6 +787,11 @@ somente `--provider auto` pode usar uma rota de outro provider ou harness.
 
 Quando a última rota falhar, o launcher grava uma espera recuperável em
 `.agent-managed/runtime/capacity-waits/`. Se o provedor informou uma espera,
-ela aparece como `retryAfterSeconds`. A tarefa mantém seu estado e seus gates;
-a próxima execução de `dispatch run` tenta novamente sem gastar o orçamento de
-convergência do código.
+ela aparece como `retryAfterSeconds`. A tarefa mantém seu estado e seus gates
+e o orçamento de convergência do código não é consumido. Os circuitos do plano
+continuam excluindo as rotas que falharam: repetir `dispatch run` não as
+reabre. Depois que a capacidade voltar, gere e aprove uma nova proposta.
+
+Propostas e planos carregam `contractHash`. Editar o arquivo manualmente, ou
+alterar manifesto, agentes, regras, política ou catálogo, invalida o contrato
+(`PROPOSAL_INTEGRITY`, `PLAN_INTEGRITY` ou `PLAN_STALE`); gere uma nova proposta.

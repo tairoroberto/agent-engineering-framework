@@ -63,11 +63,13 @@ data/concurrency concerns and adversarial scenarios relevant to the risk.
 Return one evidence-bearing `BLOCKER`/`MAJOR`/`MINOR` batch per round.
 BLOCKER/MAJOR may reopen Developer; MINOR does not reopen automatically.
 
-QA is an exception for explicit independent execution, critical security
-acceptance or real environment/device/backend validation. Declare the required
-depth in task Verification (`qa-targeted` or `qa-adversarial`); risk alone
-does not add another agent. Run one QA at the required depth, never ordinary QA
-then adversarial QA then unconditional re-review. Material fixes invalidate
+QA is an exception for explicitly required independent execution, such as
+critical security acceptance or real environment/device/backend validation.
+It runs only when the task declares the depth in Verification (`qa-targeted`
+or `qa-adversarial`) or state already persists required verification; risk or
+security domain alone adds specialist review and gates, not another agent.
+Run one QA at the required depth, never ordinary QA then adversarial QA then
+unconditional re-review. Material fixes invalidate
 only affected gates/review evidence. Previously persisted required verification
 is retained on sync until explicitly reconciled by the project state owner.
 Missing required execution is BLOCKED, never PASS. Stronger review does not

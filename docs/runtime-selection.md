@@ -1,10 +1,12 @@
 # Runtime selection and verification
 
 Formal work defaults to Developer (implementation and applicable gates), then
-one fresh independent Reviewer with adversarial analysis. Explicit independent
-execution, critical security acceptance, real device/backend/environment checks
-use one additional QA at the required depth. Risk still selects gate depth and
-security/specialist concerns, but does not automatically add agents.
+one fresh independent Reviewer with adversarial analysis. One additional QA at
+the required depth runs only when the task declares `qa-targeted`/`qa-adversarial`
+Verification or state persists required verification — for example critical
+security acceptance or real device/backend/environment checks. Risk still
+selects gate depth and security/specialist concerns, but does not automatically
+add agents.
 
 ## Approval and selection
 

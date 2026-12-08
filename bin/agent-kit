@@ -415,6 +415,12 @@ def opencode_extra_candidates(
     model IDs are no longer available for that provider; unobserved providers
     are kept intact. New available candidates are appended at the end of each
     class they qualify for. Capability floors and role families stay unchanged.
+
+    Each appended distinct model gets its own deterministic profile name per
+    role/provider/model: the provider-qualified role name
+    (`<base-role>-<provider>`) when no live candidate still claims that name,
+    otherwise a stable sha256 digest suffix, so every emitted candidate
+    profile declares exactly that candidate model.
     """
     usable: list[tuple[str, dict]] = []
     for item in (extra_models or []):

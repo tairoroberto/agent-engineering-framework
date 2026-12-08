@@ -1,0 +1,310 @@
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from state import activity, catalog, routing
+
+
+class ExecutionPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        (self.root / '.agent-framework.toml').write_text(
+            'harnesses = ["opencode"]\norchestrator_model = "auto"\n'
+            '[provider]\ndefault = "auto"\nallowed = ["one", "two"]\nstrict = true\n'
+        )
+        mapping = {'schemaVersion': 1, 'modelClasses': {}, 'reviewClasses': {}, 'qaClasses': {}}
+        models = []
+        for identifier, provider, level, role in (
+            ('one/dev', 'one', 'low', 'developer'),
+            ('two/dev', 'two', 'low', 'developer'),
+            ('one/review', 'one', 'high', 'reviewer'),
+            ('two/review', 'two', 'high', 'reviewer'),
+        ):
+            family, class_name = ('modelClasses', 'cost-efficient-coding') if role == 'developer' else ('reviewClasses', 'independent-reviewer')
+            mapping[family].setdefault(class_name, {'candidates': []})['candidates'].append(
+                {'model': identifier, 'provider': provider, 'agent': role}
+            )
+            models.append({
+                'id': identifier, 'provider': provider, 'classes': ['cost-efficient-coding'],
+                'capabilities': ['coding', 'reasoning', 'toolcall'], 'available': True,
+                'costUnknown': True, 'reviewCapability': level, 'codingCapability': 'medium',
+                'reasoningCapability': 'high', 'toolCapability': 'high', 'supportsTools': True,
+                'supportsReasoning': True, 'metadataSource': 'project-override',
+            })
+        directory = self.root / '.opencode'
+        (directory / 'agents').mkdir(parents=True)
+        (directory / 'routing.json').write_text(json.dumps(mapping))
+        for role in ('developer', 'reviewer', 'orchestrator'):
+            (directory / 'agents' / f'{role}.md').write_text(f'---\nmode: subagent\n---\n{role}\n')
+        harnesses = {'opencode': {'models': models, 'capabilities': catalog.HARNESS_CAPABILITIES['opencode']}}
+        catalog.write_catalog(self.root, {'schemaVersion': 1, 'harnesses': harnesses, 'fingerprint': catalog.fingerprint(harnesses)})
+        self.feature = self.root / '.specs/features/sample'
+        self.feature.mkdir(parents=True)
+        (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n')
+
+    def proposal(self, provider='auto'):
+        return activity.create_proposal(self.root, activity.load_project_manifest(self.root), 'continue', 'T1', provider, 'opencode')
+
+    def plan(self):
+        proposal = self.proposal()
+        return activity.approve_proposal(self.root, proposal['proposalId'], [])
+
+    def test_ac1_empty_provider_allowlist_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, 'PROVIDER_MISMATCH'):
+            activity.resolve_provider_scope({'provider': {'allowed': [], 'strict': True}}, 'auto')
+
+    def test_ac1_provider_matches_native_model_endpoint(self):
+        lock = catalog.load_catalog(self.root)
+        lock['harnesses']['opencode']['models'][0]['provider'] = 'copilot'
+        lock['fingerprint'] = catalog.fingerprint(lock['harnesses'])
+        self.assertTrue(any('provider' in error for error in catalog.validate_catalog(lock)))
+
+    def test_ac2_reviewer_is_different_and_stronger(self):
+        proposal = self.proposal()
+        roles = {value['role']: value for value in proposal['roles']}
+        self.assertNotEqual(roles['developer']['recommended']['model'], roles['reviewer']['recommended']['model'])
+        self.assertEqual('high', roles['reviewer']['recommended']['reviewCapability'])
+        plan = activity.approve_proposal(self.root, proposal['proposalId'], [])
+        selected = {value['role']: value for value in plan['roles']}
+        self.assertTrue(all(value['reviewCapability'] == 'low' for value in selected['developer']['fallbackOrder']))
+        self.assertTrue(all(value['reviewCapability'] == 'high' for value in selected['reviewer']['fallbackOrder']))
+
+    def test_ac2_configured_orchestrator_unavailable_blocks(self):
+        manifest = activity.load_project_manifest(self.root)
+        manifest['orchestrator_model'] = 'one/missing'
+        with self.assertRaisesRegex(ValueError, 'ORCHESTRATOR_UNAVAILABLE'):
+            activity.create_proposal(self.root, manifest, 'continue', 'T1', 'auto', 'opencode')
+
+    def test_ac2_same_model_override_cannot_bypass_review(self):
+        proposal = self.proposal()
+        developer = next(value for value in proposal['roles'] if value['role'] == 'developer')
+        model = developer['recommended']['model']
+        with self.assertRaises(ValueError):
+            activity.approve_proposal(self.root, proposal['proposalId'], [f'reviewer={model}'])
+
+    def test_ac2_legacy_class_metadata_does_not_claim_stronger_review(self):
+        self.assertFalse(activity.review_pair(
+            {'model': 'one/dev', 'reviewCapability': 'low', 'reviewCapabilitySource': 'configured'},
+            {'model': 'one/review', 'reviewCapability': 'high', 'reviewCapabilitySource': 'configured'}, {},
+        ))
+
+    def test_ac7_generated_adapters_keep_control_plane_permissions_narrow(self):
+        import runpy
+        kit = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin/agent-kit'))
+        templates = kit['harness_templates']('opencode')
+        orchestrator = templates['agents/orchestrator.md']
+        self.assertIn('"*": deny', orchestrator)
+        for path in ('**/.opencode/**', '**/.github/**', '**/routing.json', '**/gates.md', '**/engineering-gates.md', '**/.agent-managed/**'):
+            self.assertIn(f'"{path}": allow', orchestrator)
+        self.assertNotIn('"*": allow', orchestrator)
+        self.assertIn('Do not rewrite agents, routing, plugins, permissions or gates', orchestrator)
+        self.assertIn('reviewPairs', json.loads(templates['routing.json']))
+
+    def test_ac3_manifest_or_agent_change_invalidates_approval(self):
+        proposal = self.proposal()
+        path = self.root / '.opencode/agents/developer.md'
+        path.write_text(path.read_text() + 'changed permissions\n')
+        with self.assertRaisesRegex(ValueError, 'PROPOSAL_STALE'):
+            activity.approve_proposal(self.root, proposal['proposalId'], [])
+
+    def test_ac3_modified_fallback_contract_is_rejected(self):
+        plan = self.plan()
+        path = self.root / activity.PLANS / f"{plan['planId']}.json"
+        changed = copy.deepcopy(plan)
+        changed['roles'][1]['fallbackOrder'].append({'model': 'unapproved/model'})
+        path.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, 'PLAN_INTEGRITY'):
+            activity.load_plan(self.root, plan['planId'])
+
+    def test_ac3_added_acceptance_invalidates_existing_plan(self):
+        plan = self.plan()
+        (self.feature / 'state.json').write_text(json.dumps({'tasks': {'T1': {'requiredVerification': ['qa-adversarial'], 'qaRequired': True}}}))
+        with self.assertRaisesRegex(ValueError, 'PLAN_STALE'):
+            activity.load_plan(self.root, plan['planId'], allow_state_change=True)
+
+    def test_ac4_context_reduction_keeps_boundary_and_acceptance(self):
+        capsule = {'paths': list(range(12)), 'gates': list(range(12)), 'acceptanceCriteria': list(range(12)), 'partialChanges': 'large diff'}
+        reduced = activity.reduce_context_capsule(capsule)
+        for key in ('paths', 'gates', 'acceptanceCriteria'):
+            self.assertEqual(capsule[key], reduced[key])
+        self.assertNotIn('partialChanges', reduced)
+
+    def test_ac4_resume_uses_next_approved_model_without_editing_config(self):
+        plan = self.plan()
+        config = {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file() and '.opencode' in path.parts}
+        role = next(value for value in plan['roles'] if value['role'] == 'developer')
+        fallback = activity.next_fallback(self.root, plan['planId'], 'developer', role['model'])
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1):
+            result = activity.run_dispatch(self.root, plan['planId'], 'developer', dry_run=True)
+        self.assertEqual(fallback['model'], result['launch']['model'])
+        self.assertEqual(config, {path: path.read_bytes() for path in config})
+
+    def test_ac4_exhausted_circuit_does_not_launch(self):
+        plan = self.plan()
+        role = next(value for value in plan['roles'] if value['role'] == 'developer')
+        for model in [role['model'], *role['approvedFallbacks']]:
+            activity.next_fallback(self.root, plan['planId'], 'developer', model)
+        with patch.object(activity.subprocess, 'run') as run:
+            result = activity.run_dispatch(self.root, plan['planId'], 'developer')
+        self.assertEqual('WaitingForCapacity', result['kind'])
+        run.assert_not_called()
+
+    def test_ac4_provider_failure_skips_sibling_models(self):
+        contract = {'model': 'one/a', 'provider': 'one', 'harness': 'opencode', 'fallbackOrder': [
+            {'model': 'one/b', 'provider': 'one', 'harness': 'opencode'},
+            {'model': 'two/a', 'provider': 'two', 'harness': 'opencode'},
+        ]}
+        failures = [{'model': 'one/a', 'provider': 'one', 'harness': 'opencode', 'scope': 'provider'}]
+        self.assertEqual('two/a', activity.available_route(contract, failures)['model'])
+
+    def test_ac4_another_live_dispatch_blocks_new_writer(self):
+        import fcntl
+        path = self.root / activity.RUNTIME / 'dispatch.lock'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaisesRegex(ValueError, 'DISPATCH_BUSY'):
+                activity.run_dispatch(self.root, 'plan', 'developer')
+
+    def test_ac4_new_explicit_approval_has_new_circuits(self):
+        proposal = self.proposal()
+        first = activity.approve_proposal(self.root, proposal['proposalId'], [])
+        second = activity.approve_proposal(self.root, proposal['proposalId'], [])
+        self.assertNotEqual(first['planId'], second['planId'])
+
+    def test_ac6_missing_required_qa_blocks_readiness(self):
+        state = {'tasks': {'T1': {'status': 'passed', 'requiredVerification': ['reviewer', 'qa-adversarial'], 'qaRequired': True}},
+                 'gates': {}, 'blocker': None}
+        with patch.object(routing.state_tool, 'feature_dir', return_value=self.feature):
+            errors = routing.state_tool.completion_errors('sample', state)
+        self.assertIn('ready_for_pr requires gate qa PASS', errors)
+
+    def test_ac5_missing_effective_model_is_unverified(self):
+        plan = self.plan()
+        completed = type('Completed', (), {'stdout': '{}', 'stderr': '', 'returncode': 0})()
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', return_value=completed):
+            result = activity.run_dispatch(self.root, plan['planId'], 'developer')
+        self.assertIsNone(result['effectiveModel'])
+        self.assertEqual('unverified', result['receipt']['modelVerification'])
+
+    def test_ac4_failed_routes_exhaust_in_one_run(self):
+        plan = self.plan()
+        completed = type('Completed', (), {'stdout': 'Free usage exceeded, wait 2 minutes', 'stderr': '', 'returncode': 1})()
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', return_value=completed):
+            result = activity.run_dispatch(self.root, plan['planId'], 'developer')
+        self.assertEqual('WaitingForCapacity', result['kind'])
+        self.assertEqual(2, len(result['attempts']))
+
+    def test_ac6_two_roles_by_default_even_for_high_risk(self):
+        for risk in routing.RISKS:
+            (self.feature / 'tasks.md').write_text(f'### T1: update document\n**Complexity**: LOW\n**Risk**: {risk}\n')
+            proposal = self.proposal()
+            self.assertEqual(['orchestrator', 'developer', 'reviewer'], [value['role'] for value in proposal['roles']])
+
+    def test_ac6_explicit_and_persisted_qa_are_preserved(self):
+        (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n**Verification**: qa-adversarial\n')
+        task = routing.parse_tasks(self.feature / 'tasks.md')[0]['T1']
+        policy = routing.load_policy()
+        route = routing.route_task(task, policy['defaults']['executionPolicy'], policy)
+        self.assertIn('qa-adversarial', route['verify'])
+        self.assertIn('qa-adversarial', routing.preserve_verification(['reviewer'], {'qaRequired': True, 'requiredVerification': ['qa-adversarial']}))
+
+    def test_ac6_sync_retains_existing_acceptance(self):
+        state = routing.state_tool.default_state('sample')
+        state['tasks'] = {'T1': {'status': 'pending', 'requiredVerification': ['qa-adversarial'], 'qaRequired': True}}
+        with patch.object(routing, 'feature_paths', return_value=(self.feature / 'tasks.md', self.feature / 'state.json')), patch.object(routing.state_tool, 'load', return_value=state), patch.object(routing.state_tool, 'save'):
+            routing.command_sync('sample')
+        self.assertTrue(state['tasks']['T1']['qaRequired'])
+        self.assertIn('qa-adversarial', state['tasks']['T1']['requiredVerification'])
+
+    def ordered_policy(self, order):
+        path = self.root / '.agent-framework.toml'
+        path.write_text(path.read_text() + 'order = ' + json.dumps(order) + '\n')
+
+    def test_ac8_provider_order_beats_cheapest_model(self):
+        self.ordered_policy(['two', 'one'])
+        plan = self.plan()
+        for role in plan['roles']:
+            self.assertEqual('two', role['provider'])
+            providers = [value['provider'] for value in role['fallbackOrder']]
+            self.assertEqual(sorted(providers, key=['two', 'one'].index), providers)
+        self.assertEqual(['two', 'one'], plan['providerOrder'])
+
+    def test_ac8_named_provider_remains_strict_with_order(self):
+        self.ordered_policy(['two', 'one'])
+        proposal = self.proposal('one')
+        self.assertTrue(all(value['recommended']['provider'] == 'one' for value in proposal['roles']))
+
+    def test_ac8_unavailable_first_provider_uses_second(self):
+        self.ordered_policy(['two', 'one'])
+        lock = catalog.load_catalog(self.root)
+        for model in lock['harnesses']['opencode']['models']:
+            if model['provider'] == 'two':
+                model['available'] = False
+        lock['fingerprint'] = catalog.fingerprint(lock['harnesses'])
+        catalog.write_catalog(self.root, lock)
+        self.assertTrue(all(value['recommended']['provider'] == 'one' for value in self.proposal()['roles']))
+
+    def test_ac9_reported_credit_failure_advances_automatically(self):
+        self.ordered_policy(['one', 'two'])
+        plan = self.plan()
+        failed = type('Completed', (), {'stdout': 'insufficient credits', 'stderr': '', 'returncode': 1})()
+        passed = type('Completed', (), {'stdout': '{}', 'stderr': '', 'returncode': 0})()
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', side_effect=[failed, passed]):
+            result = activity.run_dispatch(self.root, plan['planId'], 'developer')
+        self.assertEqual(['one/dev', 'two/dev'], [value['model'] for value in result['attempts']])
+        self.assertEqual('DispatchCompleted', result['kind'])
+
+    def test_ac8_provider_order_must_cover_authorized_list_exactly(self):
+        for order in (['one'], ['one', 'one', 'two'], ['one', 'three']):
+            with self.subTest(order=order), self.assertRaisesRegex(ValueError, 'provider.order'):
+                activity.manifest_provider_policy({'provider': {'allowed': ['one', 'two'], 'order': order}})
+
+    def test_ac9_credit_failure_is_provider_scoped_not_rate_limit(self):
+        for text in ('insufficient credits', 'credit balance exhausted', 'insufficient_quota', 'billing hard limit reached', 'HTTP 402 Payment Required'):
+            self.assertEqual({'kind': 'credits_exhausted', 'scope': 'provider'}, activity.classify_availability_failure(text))
+        self.assertEqual('model', activity.classify_availability_failure('HTTP 429 too many requests')['scope'])
+
+    def test_ac9_credit_failure_skips_provider_for_all_roles_in_plan(self):
+        self.ordered_policy(['one', 'two'])
+        plan = self.plan()
+        developer = next(value for value in plan['roles'] if value['role'] == 'developer')
+        fallback = activity.next_fallback(self.root, plan['planId'], 'developer', developer['model'], failure={'kind': 'credits_exhausted', 'scope': 'provider'})
+        self.assertEqual('two', fallback['provider'])
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1):
+            result = activity.run_dispatch(self.root, plan['planId'], 'reviewer', dry_run=True)
+        self.assertTrue(result['launch']['model'].startswith('two/'))
+
+    def test_ac8_cli_manifest_accepts_gateway_and_auto_order(self):
+        import runpy
+        kit = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin/agent-kit'))
+        templates = Path(__file__).resolve().parents[1] / 'templates/agent-framework.toml'
+        (self.root / '.agent-framework.toml').write_text(templates.read_text() + '\n[provider]\ndefault = "auto"\nallowed = ["copilot", "jarvix-gateway"]\norder = ["copilot", "jarvix-gateway"]\nstrict = true\n')
+        parsed = kit['parse_manifest'](self.root)
+        self.assertEqual(['copilot', 'jarvix-gateway'], parsed['provider']['order'])
+
+    def test_ac8_cli_order_override_is_activity_local(self):
+        import argparse
+        import runpy
+        kit = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin/agent-kit'))
+        before = (self.root / '.agent-framework.toml').read_bytes()
+        args = argparse.Namespace(root=str(self.root), command='continue', target='T1', provider=None,
+                                  provider_order=['two', 'one'], approve=None, harness='opencode',
+                                  propose=True, yes=False, model=[], json=True)
+        with patch.dict(kit['command_activity'].__globals__, {'parse_manifest': activity.load_project_manifest}), patch('builtins.print') as output:
+            kit['command_activity'](args)
+        proposal = json.loads(output.call_args.args[0])
+        self.assertEqual(['two', 'one'], proposal['providerOrder'])
+        self.assertEqual(before, (self.root / '.agent-framework.toml').read_bytes())
+
+
+if __name__ == '__main__':
+    unittest.main()

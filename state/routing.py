@@ -5,7 +5,7 @@ Commands:
   routing.py validate <tasks.md>
   routing.py route <tasks.md> <task>
   routing.py resolve <tasks.md> <task> <codex|opencode|copilot|claude> [--provider <name>] [--exclude-model <model>]
-  routing.py resolve-class <harness> <modelClasses|reviewClasses|qaClasses> <class> [--provider <name>] [--exclude-model <model>]
+  routing.py resolve-class <harness> <modelClasses|reviewClasses|qaClasses> <class> [--provider <name>] [--exclude-model <model>] [--developer-model <model> (required for reviewClasses)]
   routing.py sync <feature>
   routing.py reclassify <feature> <task> <complexity|risk> <value> --reason <short-reason>
   routing.py record <feature> <task> <harness> <agent> <result> [--model <id>] [--model-class <class>] [--reviews <n>] [--gate-failures <n>]
@@ -661,11 +661,13 @@ def resolve_route(
 def resolve_mapping_class(
     harness: str, family: str, class_name: str, *, provider: str = "auto",
     excluded_models: set[str] | None = None,
+    developer_model: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Resolve one harness-local role/model class without task semantics.
 
     Review and QA are not implementation tasks, but must honor the same strict
-    provider and quota-fallback rules as production dispatch.
+    provider and quota-fallback rules as production dispatch. Reviewer
+    resolution with `developer_model` only returns a valid review pair.
     """
     mapping = load_harness_mapping(harness)
     if family not in {"modelClasses", "reviewClasses", "qaClasses"}:
@@ -701,13 +703,22 @@ def resolve_mapping_class(
         enumerate(provider_options),
         key=lambda pair: candidate_rank(pair[1], history, pair[0]),
     )
-    selected = next((option for _index, option in ranked if option.get("model") not in excluded_models), None)
+    paired = review_pair_filter(mapping, harness, developer_model) if family == "reviewClasses" and developer_model else None
+    selected = next((option for _index, option in ranked if option.get("model") not in excluded_models and (paired is None or paired(option))), None)
     recovered = False
     if selected is None:
         recovery = recovery_candidates(mapping, harness, family, class_name, provider=provider, excluded_models=excluded_models)
+        recovery = [option for option in recovery if paired is None or paired(option)]
         if recovery:
             selected = recovery[0]
             recovered = True
+    if selected is None and paired is not None:
+        detail = f" provider={provider}" if provider != "auto" else ""
+        raise ValueError(
+            f"REVIEW_PAIR_REQUIRED: no {family}.{class_name} candidate{detail} is a declared review pair or "
+            f"explicitly stronger reviewer for developer {developer_model}; use the approved agent-kit proposal, "
+            "explicit `auto`, or declare [review_pairs]/[model_metadata]"
+        )
     if selected is None:
         detail = f" provider={provider}" if provider != "auto" else ""
         raise ValueError(f"NO_ELIGIBLE_CANDIDATE: {harness} has no available configured candidate for {family}.{class_name}{detail}")
@@ -722,7 +733,61 @@ def resolve_mapping_class(
     resolved.setdefault("reasoningEffort", default_reasoning_effort(family, class_name))
     model_stats = history.get(str(selected.get("model")))
     resolved["selectionBasis"] = "catalog-recovery" if recovered else "verified-metrics" if model_stats and model_stats["attempts"] >= 3 else "configured-order"
+    if paired is not None:
+        resolved["reviewPairFor"] = developer_model
     return resolved, recovered or (bool(excluded_models) and bool(provider_options) and selected is not provider_options[0])
+
+
+def review_pair_filter(mapping: dict[str, Any], harness: str, developer_model: str) -> Any:
+    """Reviewer predicate using the same pair contract as ModelProposal.
+
+    Pairs come from harness `reviewPairs` plus manifest `[review_pairs]`;
+    capability comparison uses the catalog with `[model_metadata]` overrides,
+    so configured/legacy guesses never qualify a weaker reviewer.
+    """
+    try:
+        from . import catalog
+        from .model_router import review_pair
+    except ImportError:
+        import catalog
+        from model_router import review_pair
+    manifest = load_manifest(consumer_root())
+    pairs: dict[str, Any] = {}
+    for source in (mapping.get("reviewPairs"), manifest.get("review_pairs")):
+        if source is None:
+            continue
+        if not isinstance(source, dict) or any(
+            not isinstance(key, str) or not isinstance(values, list) or any(not isinstance(value, str) for value in values)
+            for key, values in source.items()
+        ):
+            raise ValueError("review_pairs must map developer model IDs to reviewer model ID lists")
+        pairs.update(source)
+    try:
+        lock = catalog.load_catalog(consumer_root())
+    except ValueError:
+        lock = {}
+    entries = lock.get("harnesses", {}).get(harness, {}).get("models", []) if isinstance(lock, dict) else []
+    entries = catalog.apply_metadata_overrides([value for value in entries if isinstance(value, dict)], manifest.get("model_metadata"))
+    described = {str(value.get("id")): value for value in entries}
+
+    def contract(model: str) -> dict[str, Any]:
+        item = described.get(model, {})
+        return {
+            "model": model,
+            "reviewCapability": item.get("reviewCapability"),
+            "reviewCapabilitySource": item.get("metadataSource") if item else None,
+        }
+
+    developer = contract(developer_model)
+    return lambda option: isinstance(option.get("model"), str) and review_pair(developer, contract(option["model"]), pairs)
+
+
+def load_manifest(root: Path) -> dict[str, Any]:
+    try:
+        from . import activity
+    except ImportError:
+        import activity
+    return activity.load_project_manifest(root)
 
 
 def default_reasoning_effort(family: str, class_name: str) -> str:
@@ -861,6 +926,7 @@ def main() -> None:
     resolve_class_parser.add_argument("class_name")
     resolve_class_parser.add_argument("--provider", choices=PROVIDERS, default="auto")
     resolve_class_parser.add_argument("--exclude-model", action="append", default=[])
+    resolve_class_parser.add_argument("--developer-model", help="developer model under review; required for reviewClasses")
     sync_parser = subparsers.add_parser("sync")
     sync_parser.add_argument("feature")
     reclassify_parser = subparsers.add_parser("reclassify")
@@ -885,10 +951,16 @@ def main() -> None:
     args = parser.parse_args()
     policy = load_policy()
     if args.command == "resolve-class":
+        if args.family == "reviewClasses" and not args.developer_model:
+            raise SystemExit(
+                "REVIEW_PAIR_REQUIRED: reviewClasses resolution needs --developer-model <model> "
+                "so the Reviewer is a declared pair or explicitly stronger model"
+            )
         try:
             execution, fallback = resolve_mapping_class(
                 args.harness, args.family, args.class_name,
                 provider=args.provider, excluded_models=set(args.exclude_model),
+                developer_model=args.developer_model if args.family == "reviewClasses" else None,
             )
         except ValueError as error:
             raise SystemExit(str(error))

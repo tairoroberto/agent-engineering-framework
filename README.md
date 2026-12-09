@@ -157,7 +157,9 @@ economy-labelled model to implement a small task.
 
 Recovery is classification/discovery input, not dispatch authorization. The
 candidate is executed only after it appears in an approved `ModelProposal`, and
-recovered Reviewers still need a valid review pair. A read-only resolve never
+recovered Reviewers still need a valid review pair: `resolve-class ... reviewClasses`
+requires `--developer-model <model>` and returns `REVIEW_PAIR_REQUIRED` when no
+candidate in the provider scope is a declared pair or explicitly stronger. A read-only resolve never
 rewrites routing files. `agent-kit sync` materializes generated routes/agents
 under existing ownership and backup rules; refresh a stale catalog once with
 `sync --refresh-models`. No model ID, capability, price or authentication is

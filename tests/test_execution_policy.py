@@ -305,6 +305,126 @@ class ExecutionPolicyTests(unittest.TestCase):
         self.assertEqual(['two', 'one'], proposal['providerOrder'])
         self.assertEqual(before, (self.root / '.agent-framework.toml').read_bytes())
 
+    def resolve_reviewer(self, developer, provider='auto', mapping=None):
+        if mapping is not None:
+            (self.root / '.opencode/routing.json').write_text(json.dumps(mapping))
+        with patch.object(routing, 'consumer_root', return_value=self.root), \
+                patch.object(routing, 'PROVIDERS', (*routing.PROVIDERS, 'one', 'two')), \
+                patch.object(routing, 'metric_history', return_value={}):
+            return routing.resolve_mapping_class(
+                'opencode', 'reviewClasses', 'independent-reviewer',
+                provider=provider, developer_model=developer,
+            )[0]
+
+    def test_ac10_resolver_skips_same_model_reviewer(self):
+        mapping = json.loads((self.root / '.opencode/routing.json').read_text())
+        mapping['reviewClasses']['independent-reviewer']['candidates'].insert(
+            0, {'model': 'one/dev', 'provider': 'one', 'agent': 'reviewer'})
+        selected = self.resolve_reviewer('one/dev', 'one', mapping)
+        self.assertEqual('one/review', selected['model'])
+        self.assertEqual('one/dev', selected['reviewPairFor'])
+
+    def test_ac10_resolver_blocks_named_provider_without_stronger_reviewer(self):
+        mapping = json.loads((self.root / '.opencode/routing.json').read_text())
+        mapping['reviewClasses']['independent-reviewer']['candidates'] = [
+            {'model': 'one/dev', 'provider': 'one', 'agent': 'reviewer'},
+            {'model': 'two/review', 'provider': 'two', 'agent': 'reviewer'},
+        ]
+        with self.assertRaisesRegex(ValueError, 'REVIEW_PAIR_REQUIRED'):
+            self.resolve_reviewer('one/dev', 'one', mapping)
+        self.assertEqual('two/review', self.resolve_reviewer('one/dev', 'auto')['model'])
+
+    def test_ac10_resolver_ignores_configured_capability_guesses(self):
+        lock = catalog.load_catalog(self.root)
+        for model in lock['harnesses']['opencode']['models']:
+            model['metadataSource'] = 'configured'
+        lock['fingerprint'] = catalog.fingerprint(lock['harnesses'])
+        catalog.write_catalog(self.root, lock)
+        with self.assertRaisesRegex(ValueError, 'REVIEW_PAIR_REQUIRED'):
+            self.resolve_reviewer('one/dev', 'one')
+        manifest = (self.root / '.agent-framework.toml').read_text()
+        (self.root / '.agent-framework.toml').write_text(manifest + '\n[review_pairs]\n"one/dev" = ["one/review"]\n')
+        self.assertEqual('one/review', self.resolve_reviewer('one/dev', 'one')['model'])
+
+    def test_ac10_discovered_placeholder_capability_never_qualifies(self):
+        self.assertFalse(activity.review_pair(
+            {'model': 'gh/haiku', 'reviewCapability': 'low', 'reviewCapabilitySource': 'project-override'},
+            {'model': 'gh/flash', 'reviewCapability': 'medium', 'reviewCapabilitySource': 'harness'},
+            {'gh/haiku': ['jx/sol']},
+        ))
+        self.assertFalse(activity.review_pair(
+            {'model': 'dev'}, {'model': 'jx/gpt-6'}, {'dev': 'jx/gpt-6.1-sol'},
+        ))
+
+    def test_ac10_resolver_rejects_malformed_pairs(self):
+        manifest = (self.root / '.agent-framework.toml').read_text()
+        (self.root / '.agent-framework.toml').write_text(manifest + '\n[review_pairs]\n"one/dev" = "one/review"\n')
+        with self.assertRaisesRegex(ValueError, 'review_pairs must map'):
+            self.resolve_reviewer('one/dev', 'one')
+
+    def test_ac10_review_only_without_explicit_metadata_keeps_legacy_choice(self):
+        pairs = {}
+        reviewer = {'recommended': {'model': 'a/cfg', 'reviewCapability': 'medium', 'reviewCapabilitySource': 'configured', 'eligible': True},
+                    'alternatives': [{'model': 'b/disc', 'reviewCapability': 'medium', 'reviewCapabilitySource': 'harness', 'eligible': True}]}
+        activity.retain_standalone_reviewer(reviewer, pairs)
+        self.assertEqual('a/cfg', reviewer['recommended']['model'])
+        self.assertEqual(
+            activity.standalone_review_strength(reviewer['recommended'], pairs),
+            activity.standalone_review_strength(reviewer['alternatives'][0], pairs),
+        )
+
+    def test_ac10_resolve_class_cli_requires_developer_model_for_review(self):
+        import subprocess
+        script = Path(__file__).resolve().parents[1] / 'state/routing.py'
+        result = subprocess.run(
+            [sys.executable, str(script), 'resolve-class', 'opencode', 'reviewClasses', 'independent-reviewer'],
+            cwd=self.root, text=True, capture_output=True,
+            env={**os.environ, 'AGENT_FRAMEWORK_CONSUMER_ROOT': str(self.root)},
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('REVIEW_PAIR_REQUIRED', result.stderr)
+
+    def test_ac10_review_only_proposal_prefers_explicit_strong_reviewer(self):
+        mapping = json.loads((self.root / '.opencode/routing.json').read_text())
+        mapping['reviewClasses']['independent-reviewer']['candidates'].insert(
+            0, {'model': 'one/cheap', 'provider': 'one', 'agent': 'reviewer'})
+        (self.root / '.opencode/routing.json').write_text(json.dumps(mapping))
+        lock = catalog.load_catalog(self.root)
+        lock['harnesses']['opencode']['models'].append({
+            **lock['harnesses']['opencode']['models'][2], 'id': 'one/cheap', 'costTier': 'ECONOMY',
+            'reviewCapability': 'medium', 'metadataSource': 'configured',
+        })
+        lock['fingerprint'] = catalog.fingerprint(lock['harnesses'])
+        catalog.write_catalog(self.root, lock)
+        proposal = activity.create_proposal(self.root, activity.load_project_manifest(self.root), 'review', 'T1', None, 'opencode')
+        reviewer = next(value for value in proposal['roles'] if value['role'] == 'reviewer')
+        self.assertEqual('high', reviewer['recommended']['reviewCapability'])
+        plan = activity.approve_proposal(self.root, proposal['proposalId'], [])
+        selected = next(value for value in plan['roles'] if value['role'] == 'reviewer')
+        self.assertNotIn('one/cheap', selected['approvedFallbacks'])
+
+    def test_ac10_sync_orders_reviewers_by_explicit_metadata_and_drops_low(self):
+        import runpy
+        kit = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin/agent-kit'))
+        mapping = {'reviewClasses': {'independent-reviewer': {'candidates': [
+            {'model': 'p/guess', 'provider': 'p', 'agent': 'a'},
+            {'model': 'p/weak', 'provider': 'p', 'agent': 'b'},
+            {'model': 'p/strong', 'provider': 'p', 'agent': 'c'},
+        ]}}}
+        models = [
+            {'id': 'p/guess', 'reviewCapability': 'high', 'metadataSource': 'configured'},
+            {'id': 'p/weak', 'reviewCapability': 'low', 'metadataSource': 'project-override'},
+            {'id': 'p/strong', 'reviewCapability': 'high', 'metadataSource': 'project-override'},
+        ]
+        kit['order_by_project_metadata'](mapping, models)
+        self.assertEqual(['p/strong', 'p/guess'], [value['model'] for value in mapping['reviewClasses']['independent-reviewer']['candidates']])
+        only_low = {'reviewClasses': {'independent-reviewer': {'candidates': [
+            {'model': 'p/weak', 'provider': 'p', 'agent': 'b'},
+            {'model': 'q/strong', 'provider': 'q', 'agent': 'c'},
+        ]}}}
+        kit['order_by_project_metadata'](only_low, [*models, {'id': 'q/strong', 'reviewCapability': 'high', 'metadataSource': 'project-override'}])
+        self.assertEqual({'p/weak', 'q/strong'}, {value['model'] for value in only_low['reviewClasses']['independent-reviewer']['candidates']})
+
 
 if __name__ == '__main__':
     unittest.main()

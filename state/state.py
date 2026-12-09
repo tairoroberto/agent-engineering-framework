@@ -12,8 +12,9 @@ Commands:
   state.py gate <feature> <gate> <PASS|FAIL|SKIP|EXTERNAL> [--command <command>] [--evidence <compact-output>]
   state.py gate-decision <feature> <task> <gate-kind> --command <command> --scope <path> [--scope <path>]
   state.py developer-close <feature> <task> --require <gate-kind,...> --scope <path> [--scope <path>]
-  state.py review-start <feature> <task>
-  state.py review-result <feature> <task> <PASS|CHANGES_REQUESTED> --findings <json-array>
+  state.py review-start <feature> <task|FEATURE>
+  state.py review-result <feature> <task|FEATURE> <PASS|CHANGES_REQUESTED> --findings <json-array>
+  state.py dispatch <feature> <plan-id>
   state.py gate <feature> <gate> <PASS|FAIL|SKIP> [<command> <compact-output>]
   state.py handoff <feature> <json-object>
   state.py migrate <feature>
@@ -116,6 +117,13 @@ V2_REQUIRED_KEYS = REQUIRED_KEYS | {
     "readyTasks", "runningTasks", "blockedTasks", "parallelTasks",
     "executionPolicy", "revision",
 }
+# Optional V2 records: the approved DispatchPlan projection and the latest
+# feature-scope (whole diff) review. Older state stays valid without them.
+V2_OPTIONAL_KEYS = {"dispatch", "featureReview"}
+FEATURE_REVIEW = "FEATURE"
+PLAN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+PLANS_DIR = Path(".agent-managed/runtime/plans")
+DISPATCH_HISTORY_LIMIT = 10
 SENSITIVE_MEMORY_KEY = re.compile(
     r"prompt|transcript|conversation|session|thread|reasoning|chain.?of.?thought|secret|credential|password|passwd|pwd|api.?key|access.?token|refresh.?token|auth.?token",
     re.IGNORECASE,
@@ -553,6 +561,76 @@ def contains_credential(value: str) -> bool:
     return False
 
 
+def is_text(value: Any, *, limit: int = 300) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= limit
+
+
+def validate_dispatch_role(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) <= {"agent", "model", "provider", "fallbacks"}
+        and is_text(value.get("model")) and is_text(value.get("agent"))
+        and (value.get("provider") is None or is_text(value.get("provider")))
+        and isinstance(value.get("fallbacks"), list)
+        and all(is_text(item) for item in value["fallbacks"])
+    )
+
+
+def validate_dispatch(value: Any) -> list[str]:
+    if value is None:
+        return []
+    allowed = {"planId", "proposalId", "workflow", "target", "contractHash", "recordedAt", "roles", "history"}
+    if not isinstance(value, dict) or set(value) - allowed:
+        return ["dispatch must be an object with planId, proposalId, workflow, target, contractHash, recordedAt, roles, history"]
+    errors: list[str] = []
+    for key in ("planId", "proposalId"):
+        if not isinstance(value.get(key), str) or not PLAN_ID_RE.fullmatch(value[key]):
+            errors.append(f"dispatch.{key} must be a plan/proposal id")
+    if not is_text(value.get("workflow"), limit=40) or not is_text(value.get("target"), limit=500):
+        errors.append("dispatch.workflow and dispatch.target must be compact strings")
+    if not FINGERPRINT_RE.fullmatch(str(value.get("contractHash", ""))):
+        errors.append("dispatch.contractHash must be a sha256 fingerprint")
+    if evidence_time(value.get("recordedAt")) is None:
+        errors.append("dispatch.recordedAt must be timezone-aware")
+    roles = value.get("roles")
+    if not isinstance(roles, dict) or not roles or any(
+        not isinstance(role, str) or not validate_dispatch_role(contract) for role, contract in roles.items()
+    ):
+        errors.append("dispatch.roles must map role names to {agent, model, provider, fallbacks}")
+    history = value.get("history")
+    if not isinstance(history, list) or len(history) > DISPATCH_HISTORY_LIMIT or any(
+        not isinstance(item, dict) or set(item) != {"planId", "workflow", "recordedAt"}
+        or not PLAN_ID_RE.fullmatch(str(item.get("planId", ""))) or not is_text(item.get("workflow"), limit=40)
+        or evidence_time(item.get("recordedAt")) is None
+        for item in history
+    ):
+        errors.append(f"dispatch.history must list at most {DISPATCH_HISTORY_LIMIT} prior {{planId, workflow, recordedAt}}")
+    return errors
+
+
+def validate_feature_review(value: Any) -> list[str]:
+    if value is None:
+        return []
+    allowed = {"planId", "agent", "model", "round", "status", "findings", "startedAt", "at"}
+    if not isinstance(value, dict) or set(value) - allowed:
+        return ["featureReview must be an object with planId, agent, model, round, status, findings, startedAt, at"]
+    errors: list[str] = []
+    if not PLAN_ID_RE.fullmatch(str(value.get("planId", ""))):
+        errors.append("featureReview.planId must be a plan id")
+    if not is_text(value.get("agent")) or not is_text(value.get("model")):
+        errors.append("featureReview.agent and featureReview.model must be strings")
+    round_value = value.get("round")
+    if not isinstance(round_value, int) or isinstance(round_value, bool) or not 1 <= round_value <= 3:
+        errors.append("featureReview.round must be integer 1..3")
+    if value.get("status") not in {"reviewing", *REVIEW_RESULTS}:
+        errors.append("featureReview.status must be reviewing, PASS, or CHANGES_REQUESTED")
+    if not isinstance(value.get("findings"), list):
+        errors.append("featureReview.findings must be an array")
+    if evidence_time(value.get("startedAt")) is None or (value.get("at") is not None and evidence_time(value.get("at")) is None):
+        errors.append("featureReview timestamps must be timezone-aware")
+    return errors
+
+
 def validate_compact_metrics(metrics: Any) -> list[str]:
     if not isinstance(metrics, dict):
         return ["metrics must be object"]
@@ -691,7 +769,7 @@ def validate_state(state: dict[str, Any], expected_feature: str | None = None) -
                     if task_state.get("status") == "reviewing" and not isinstance(closure, dict):
                         errors.append(f"reviewing task {task} requires Developer Closure")
     if version == 2:
-        unknown_keys = sorted(state.keys() - V2_REQUIRED_KEYS)
+        unknown_keys = sorted(state.keys() - V2_REQUIRED_KEYS - V2_OPTIONAL_KEYS)
         if unknown_keys:
             errors.append("v2 unknown root keys: " + ", ".join(unknown_keys))
         revision = state.get("revision")
@@ -770,6 +848,8 @@ def validate_state(state: dict[str, Any], expected_feature: str | None = None) -
             if unknown_handoff:
                 errors.append("v2 handoff unknown keys: " + ", ".join(unknown_handoff))
         errors.extend(validate_compact_metrics(state.get("metrics")))
+        errors.extend(validate_dispatch(state.get("dispatch")))
+        errors.extend(validate_feature_review(state.get("featureReview")))
     errors.extend(sensitive_memory_errors(state))
     gates = state.get("gates")
     if not isinstance(gates, dict):
@@ -1214,7 +1294,124 @@ def command_developer_close(feature: str, task_id: str, details: list[str]) -> N
     print(f"developer closure = VERIFIED ({task_id})")
 
 
+def load_dispatch_plan(plan_id: str) -> dict[str, Any]:
+    """Read an approved DispatchPlan and verify it was not edited after approval."""
+    if not PLAN_ID_RE.fullmatch(plan_id):
+        fail(f"invalid plan id: {plan_id}")
+    path = repository_root() / PLANS_DIR / f"{plan_id}.json"
+    try:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        fail(f"cannot read dispatch plan {plan_id}: {error}")
+    if not isinstance(plan, dict) or plan.get("kind") != "DispatchPlan" or plan.get("planId") != plan_id:
+        fail(f"not an approved DispatchPlan: {plan_id}")
+    if plan.get("status") not in {None, "APPROVED"}:
+        fail(f"dispatch plan {plan_id} is not approved")
+    expected = canonical_fingerprint({key: value for key, value in plan.items() if key != "contractHash"})
+    if plan.get("contractHash") != expected:
+        fail("PLAN_INTEGRITY: dispatch plan was modified after approval")
+    return plan
+
+
+def command_dispatch(feature: str, plan_id: str) -> None:
+    """Persist the approved plan's role/model projection, never its capsules."""
+    plan = load_dispatch_plan(plan_id)
+    roles: dict[str, Any] = {}
+    for contract in plan.get("roles", []):
+        if not isinstance(contract, dict) or not is_text(contract.get("role"), limit=40):
+            fail("dispatch plan role contract is malformed")
+        roles[contract["role"]] = {
+            "agent": str(contract.get("agent")),
+            "model": str(contract.get("model")),
+            "provider": contract.get("provider"),
+            "fallbacks": [str(model) for model in contract.get("approvedFallbacks", [])],
+        }
+    state = load(feature)
+    if state.get("schemaVersion") != 2:
+        fail("dispatch requires V2 state (run: state.py migrate <feature>)")
+    previous = state.get("dispatch")
+    history: list[dict[str, Any]] = []
+    if isinstance(previous, dict):
+        history = [item for item in previous.get("history", []) if isinstance(item, dict)]
+        if previous.get("planId") != plan_id:
+            history.append({key: previous.get(key) for key in ("planId", "workflow", "recordedAt")})
+    state["dispatch"] = {
+        "planId": plan_id,
+        "proposalId": str(plan.get("proposalId")),
+        "workflow": str(plan.get("workflow")),
+        # Free-text targets may trip the credential filter (e.g. "password
+        # reset flow"); the plan file keeps the original text.
+        "target": target if not contains_credential(target := str(plan.get("target"))[:500]) else "[see dispatch plan]",
+        "contractHash": plan["contractHash"],
+        "recordedAt": now(),
+        "roles": roles,
+        "history": history[-DISPATCH_HISTORY_LIMIT:],
+    }
+    save(feature, state)
+    print(json.dumps({"dispatch": plan_id, "roles": {role: value["model"] for role, value in roles.items()}}))
+
+
+def command_feature_review_start(feature: str) -> None:
+    state = load(feature)
+    dispatch = state.get("dispatch")
+    reviewer = dispatch.get("roles", {}).get("reviewer") if isinstance(dispatch, dict) else None
+    if not isinstance(reviewer, dict):
+        fail("feature review requires a recorded dispatch plan with a reviewer (run: state.py dispatch <feature> <plan-id>)")
+    load_dispatch_plan(str(dispatch["planId"]))
+    previous = state.get("featureReview")
+    if isinstance(previous, dict) and previous.get("status") == "reviewing":
+        fail("feature review already started; record review-result first")
+    # A new plan opens a new review cycle; rounds only accumulate within one plan.
+    same_plan = isinstance(previous, dict) and previous.get("planId") == dispatch["planId"]
+    round_number = int(previous.get("round", 0)) + 1 if same_plan else 1
+    limit = state.get("executionPolicy", {}).get("maxReviewIterations", 2)
+    if not isinstance(limit, int) or round_number > limit:
+        state["phase"] = "human_escalation"
+        state["blocker"] = {"kind": "convergence", "task": FEATURE_REVIEW, "reason": "review_budget",
+                            "detail": "feature review budget exhausted for this dispatch plan"}
+        save(feature, state)
+        fail("feature review budget exhausted; escalated")
+    state["featureReview"] = {
+        "planId": dispatch["planId"], "agent": reviewer["agent"], "model": reviewer["model"],
+        "round": round_number, "status": "reviewing", "findings": [], "startedAt": now(), "at": None,
+    }
+    if state.get("phase") != "reviewing":
+        # Feature rounds are bounded by featureReview.round per plan, not by
+        # the task-level reviewIteration counter.
+        state["reviewIteration"] = 0
+    state["phase"] = "reviewing"
+    state["lastAgent"] = reviewer["agent"]
+    state["lastModel"] = reviewer["model"]
+    state["lastResult"] = None
+    save(feature, state)
+    print(f"feature review started: plan={dispatch['planId']} round={round_number} reviewer={reviewer['model']}")
+
+
+def command_feature_review_result(feature: str, result: str, findings: list[dict[str, str]]) -> None:
+    state = load(feature)
+    review = state.get("featureReview")
+    if not isinstance(review, dict) or review.get("status") != "reviewing":
+        fail("review-result FEATURE requires review-start FEATURE first")
+    review.update({"status": result, "findings": findings, "at": now()})
+    state["gates"]["reviewer"] = {
+        "result": "PASS" if result == "PASS" else "FAIL",
+        "at": review["at"],
+        "command": f"independent feature reviewer (plan {review['planId']}, {review['model']})",
+        "evidence": f"round {review['round']}: {len(findings)} finding(s)",
+        "role": "reviewer",
+    }
+    state["phase"] = "ready" if result == "PASS" else "fixing"
+    state["lastAgent"] = review["agent"]
+    state["lastModel"] = review["model"]
+    state["lastResult"] = result
+    save(feature, state)
+    print(f"review {result}: {FEATURE_REVIEW} plan={review['planId']}")
+
+
 def command_review_start(feature: str, task_id: str) -> None:
+    if task_id == FEATURE_REVIEW:
+        command_feature_review_start(feature)
+        return
     state = load(feature)
     task = task_record(state, task_id)
     convergence = convergence_record(task)
@@ -1254,6 +1451,9 @@ def command_review_result(feature: str, task_id: str, result: str, details: list
         fail("PASS review cannot contain BLOCKER or MAJOR findings")
     if result == "CHANGES_REQUESTED" and not blocking:
         fail("CHANGES_REQUESTED requires BLOCKER or MAJOR finding")
+    if task_id == FEATURE_REVIEW:
+        command_feature_review_result(feature, result, findings)
+        return
     state = load(feature)
     task = task_record(state, task_id)
     if task.get("status") != "reviewing":
@@ -1398,6 +1598,8 @@ def main() -> None:
         command_review_start(args[0], args[1])
     elif command == "review-result" and len(args) >= 4:
         command_review_result(args[0], args[1], args[2], args[3:])
+    elif command == "dispatch" and len(args) == 2:
+        command_dispatch(args[0], args[1])
     elif command == "handoff" and len(args) == 2:
         command_handoff(args[0], args[1])
     elif command == "migrate" and len(args) == 1:

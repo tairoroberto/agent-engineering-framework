@@ -25,8 +25,25 @@ python3 .agent-managed/agent-engineering-framework/state/state.py gate-decision 
 python3 .agent-managed/agent-engineering-framework/state/state.py developer-close <feature> <task> --require format,static-analysis,focused-tests --scope <path>
 python3 .agent-managed/agent-engineering-framework/state/state.py review-start <feature> <task>
 python3 .agent-managed/agent-engineering-framework/state/state.py review-result <feature> <task> PASS --findings '[]'
+python3 .agent-managed/agent-engineering-framework/state/state.py dispatch <feature> <plan-id>
+python3 .agent-managed/agent-engineering-framework/state/state.py review-start <feature> FEATURE
+python3 .agent-managed/agent-engineering-framework/state/state.py review-result <feature> FEATURE CHANGES_REQUESTED --findings '<json-array>'
 python3 .agent-managed/agent-engineering-framework/state/state.py handoff <feature> '<json object>'
 ```
+
+`dispatch` records the approved DispatchPlan in `state.dispatch`: plan and
+proposal ids, workflow, contract hash and each role's agent, model, provider
+and approved fallbacks. It verifies the plan's contract hash and never copies
+context capsules. Re-recording a different plan keeps the last ten plan ids in
+`dispatch.history`. Use it right after `agent-kit ... --approve`, so
+compaction or resume keeps the approved models instead of re-resolving them.
+
+`review-start/review-result <feature> FEATURE` record a whole-feature (diff)
+review that is not tied to one task. They require a recorded plan with a
+reviewer, store the reviewer's agent/model, round, status and findings in
+`state.featureReview`, write the `reviewer` gate and set `fixing`/`ready`.
+Rounds count per plan and are capped by `executionPolicy.maxReviewIterations`;
+a newly approved plan starts a new cycle.
 
 Only the Orchestrator/project state owner updates canonical state. Workers,
 Reviewer, and QA return compact evidence to that owner. On resume, validate

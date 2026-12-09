@@ -24,7 +24,7 @@ from typing import Any
 try:
     from . import catalog, routing, environment, opencode_compat, opencode_observation
     from .environment import EnvironmentContext, preflight_task
-    from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output
+    from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output, review_pair, explicit_review_level
 except ImportError:
     import environment
     import opencode_compat
@@ -32,7 +32,7 @@ except ImportError:
     import catalog
     import routing
     from environment import EnvironmentContext, preflight_task
-    from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output
+    from model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output, review_pair, explicit_review_level
 try:
     from .decision_shadow import DecisionConfig, observe_post, observe_pre
     from .decision_audit import DecisionAudit
@@ -564,23 +564,12 @@ def activity_inputs(root: Path, tasks_path: Path | None, catalog_lock: dict[str,
     }
 
 
-def review_pair(developer: dict[str, Any], reviewer: dict[str, Any], pairs: dict[str, Any]) -> bool:
-    """Curated pairs or explicit capability levels, never price/name heuristics."""
-    if developer["model"] == reviewer["model"]:
-        return False
-    approved = pairs.get(developer["model"], [])
-    return reviewer["model"] in approved or (
-        reviewer.get("reviewCapabilitySource") not in {None, "configured", "legacy"}
-        and developer.get("reviewCapabilitySource") not in {None, "configured", "legacy"}
-        and
-        CAPABILITY_LEVELS.get(reviewer.get("reviewCapability"), 0)
-        > CAPABILITY_LEVELS.get(developer.get("reviewCapability"), 0) > 0
-    )
-
-
 def retain_review_pair(roles: list[dict[str, Any]], pairs: dict[str, Any]) -> None:
     developer = next((value for value in roles if value["role"] == "developer"), None)
     reviewer = next((value for value in roles if value["role"] == "reviewer"), None)
+    if reviewer and not developer:
+        retain_standalone_reviewer(reviewer, pairs)
+        return
     if not developer or not reviewer:
         return
     reviewers = [reviewer["recommended"], *reviewer["alternatives"]]
@@ -594,6 +583,27 @@ def retain_review_pair(roles: list[dict[str, Any]], pairs: dict[str, Any]) -> No
             reviewer["recommended"] = compatible
             return
     raise ValueError("REVIEW_PAIR_REQUIRED: declare a stronger independent reviewer in review_pairs or catalog metadata")
+
+
+def retain_standalone_reviewer(reviewer: dict[str, Any], pairs: dict[str, Any]) -> None:
+    """Review-only activity: there is no Developer to pair against, so the
+    cheapest reviewer would review work produced by stronger models. Prefer a
+    declared review-pair target, then explicitly stronger reviewCapability.
+    Without any explicit pair/metadata the router's choice is kept (legacy)."""
+    candidates = [reviewer["recommended"], *(value for value in reviewer["alternatives"] if value.get("eligible"))]
+
+    def strength(value: dict[str, Any]) -> tuple[int, int]:
+        return standalone_review_strength(value, pairs)
+
+    best = max(enumerate(candidates), key=lambda pair: (strength(pair[1]), -pair[0]))[1]
+    if strength(best) > strength(reviewer["recommended"]):
+        reviewer["recommended"] = best
+
+
+def standalone_review_strength(value: dict[str, Any], pairs: dict[str, Any]) -> tuple[int, int]:
+    """(declared pair target, explicit reviewCapability) for review-only plans."""
+    targets = {model for values in pairs.values() if isinstance(values, list) for model in values}
+    return (int(value["model"] in targets), explicit_review_level(value))
 
 
 def generic_route(target: str) -> dict[str, Any]:
@@ -1029,6 +1039,10 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         )]
         for contract in (developer, reviewer):
             contract["approvedFallbacks"] = [value["model"] for value in contract["fallbackOrder"]]
+    elif reviewer:
+        floor = standalone_review_strength(reviewer, pairs)
+        reviewer["fallbackOrder"] = [value for value in reviewer["fallbackOrder"] if standalone_review_strength(value, pairs) >= floor]
+        reviewer["approvedFallbacks"] = [value["model"] for value in reviewer["fallbackOrder"]]
     plan_id = canonical_hash({
         "proposalId": proposal_id, "approval": uuid.uuid4().hex, "roles": plan_roles,
         "inputs": proposal["inputs"], "preflight": preflight,

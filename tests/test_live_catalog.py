@@ -194,10 +194,10 @@ class LiveCatalogTest(unittest.TestCase):
         self.assertEqual("github-copilot/c-strong", first("reviewClasses", "specialist-review"))
         self.assertEqual("github-copilot/a-cheap", first("modelClasses", "cost-efficient-coding"))
         self.assertEqual("github-copilot/a-cheap", first("qaClasses", "qa-basic"))
-        # Fallbacks follow descriptors too: a low reviewer never precedes a
-        # medium one, and a premium worker is tried after standard ones.
+        # Fallbacks follow descriptors too: a reviewer the project declared
+        # low is dropped, and a premium worker is tried after standard ones.
         self.assertEqual(
-            ["github-copilot/c-strong", "github-copilot/b-plain", "github-copilot/a-cheap"],
+            ["github-copilot/c-strong", "github-copilot/b-plain"],
             [option["model"] for option in routes["reviewClasses"]["independent-reviewer"]["candidates"]],
         )
         self.assertEqual(

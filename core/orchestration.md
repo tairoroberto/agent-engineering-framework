@@ -64,7 +64,13 @@ may span the manifest's authorized providers. The Reviewer must be a different,
 stronger model according to explicit capability metadata or approved review
 pairs; this relation holds for every approved fallback as well. Operate through
 `agent-kit dispatch run` or `dispatch next-fallback`, not an arbitrary resolver
-candidate. Native Task/subagent delegation cannot assume a per-call model
+candidate. Do not choose a named provider the user did not request; an omitted
+provider applies the manifest default or order. Reviewer resolution needs the
+Developer model and fails with `REVIEW_PAIR_REQUIRED` rather than returning a
+same-model or weaker Reviewer. Record the approved plan with
+`state.py dispatch <feature> <plan-id>` so compaction or resume does not fall
+back to a resolver; a whole-diff review uses `review-start`/`review-result`
+with the `FEATURE` id. Native Task/subagent delegation cannot assume a per-call model
 override; installed model metadata is not effective execution evidence.
 
 Dispatch only the role's compact `ContextCapsule`: objective, acceptance,

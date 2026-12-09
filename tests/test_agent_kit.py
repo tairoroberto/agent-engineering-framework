@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import hashlib
 import json
 import os
 import pty
@@ -927,7 +928,7 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual("openai", json.loads(codex.stdout)["exec"]["provider"])
 
             reviewer = subprocess.run(
-                ["python3", str(ROUTING), "resolve-class", "opencode", "reviewClasses", "independent-reviewer", "--provider", "openai"],
+                ["python3", str(ROUTING), "resolve-class", "opencode", "reviewClasses", "independent-reviewer", "--provider", "openai", "--developer-model", "openai/gpt-5.6-luna"],
                 cwd=root, check=True, text=True, capture_output=True,
             )
             self.assertEqual("reviewer-openai", json.loads(reviewer.stdout)["exec"]["agent"])
@@ -1335,6 +1336,76 @@ class AgentKitTest(unittest.TestCase):
             custom = json.loads(self.run_cli(root, "tasks", "list", "--json").stdout)
             self.assertEqual(".project-state", custom["statePath"])
             self.assertEqual(["T1", "T3"], [row["task"] for row in custom["tasks"]])
+
+    def write_plan(self, root: Path, plan_id: str, *, tamper: bool = False) -> None:
+        plan = {
+            "schemaVersion": 1, "kind": "DispatchPlan", "planId": plan_id, "proposalId": "prop1",
+            "status": "APPROVED", "workflow": "review", "target": "password reset flow review",
+            "roles": [
+                {"role": "orchestrator", "agent": "orchestrator", "model": "p/orch", "provider": "p", "approvedFallbacks": []},
+                {"role": "reviewer", "agent": "reviewer-p", "model": "p/sol", "provider": "p",
+                 "approvedFallbacks": ["p/sol-2"], "contextCapsule": {"objective": "x"}},
+            ],
+        }
+        encoded = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        plan["contractHash"] = hashlib.sha256(encoded).hexdigest()
+        if tamper:
+            plan["roles"][1]["model"] = "p/weak"
+        path = root / ".agent-managed/runtime/plans" / f"{plan_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(plan), encoding="utf-8")
+
+    def test_dispatch_plan_and_feature_review_are_persisted(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / ".specs/features").mkdir(parents=True)
+            self.run_state(root, "new", "fr")
+            self.run_state(root, "set", "fr", "lastHarness", "opencode")
+            early = self.run_state(root, "review-start", "fr", "FEATURE", check=False)
+            self.assertIn("requires a recorded dispatch plan", early.stderr)
+
+            self.write_plan(root, "planA")
+            self.write_plan(root, "planBad", tamper=True)
+            self.assertIn("PLAN_INTEGRITY", self.run_state(root, "dispatch", "fr", "planBad", check=False).stderr)
+            self.run_state(root, "dispatch", "fr", "planA")
+            state = json.loads(self.run_state(root, "get", "fr", "--json").stdout)
+            self.assertEqual("planA", state["dispatch"]["planId"])
+            self.assertEqual({"agent": "reviewer-p", "model": "p/sol", "provider": "p", "fallbacks": ["p/sol-2"]},
+                             state["dispatch"]["roles"]["reviewer"])
+            self.assertEqual("[see dispatch plan]", state["dispatch"]["target"])
+            self.assertNotIn("contextCapsule", json.dumps(state["dispatch"]))
+
+            self.run_state(root, "review-start", "fr", "FEATURE")
+            self.assertIn("already started", self.run_state(root, "review-start", "fr", "FEATURE", check=False).stderr)
+            findings = json.dumps([{"severity": "MAJOR", "file": "lib/a.dart:1", "issue": "stale session reused"}])
+            self.run_state(root, "review-result", "fr", "FEATURE", "CHANGES_REQUESTED", "--findings", findings)
+            state = json.loads(self.run_state(root, "get", "fr", "--json").stdout)
+            review = state["featureReview"]
+            self.assertEqual(("CHANGES_REQUESTED", 1, "p/sol", "planA"), (review["status"], review["round"], review["model"], review["planId"]))
+            self.assertEqual(("fixing", "p/sol", "FAIL"), (state["phase"], state["lastModel"], state["gates"]["reviewer"]["result"]))
+            self.run_state(root, "validate", "fr")
+
+            # Round 2 of 2 on the same plan, then the budget escalates.
+            self.run_state(root, "review-start", "fr", "FEATURE")
+            self.run_state(root, "review-result", "fr", "FEATURE", "CHANGES_REQUESTED", "--findings", findings)
+            exhausted = self.run_state(root, "review-start", "fr", "FEATURE", check=False)
+            self.assertIn("budget exhausted", exhausted.stderr)
+            self.assertEqual("human_escalation", json.loads(self.run_state(root, "get", "fr", "--json").stdout)["phase"])
+
+            # A newly approved plan starts a fresh cycle and keeps history.
+            self.write_plan(root, "planB")
+            self.run_state(root, "set", "fr", "phase", "fixing")
+            self.run_state(root, "set", "fr", "blocker", "null")
+            self.run_state(root, "dispatch", "fr", "planB")
+            self.run_state(root, "review-start", "fr", "FEATURE")
+            self.run_state(root, "review-result", "fr", "FEATURE", "PASS", "--findings", "[]")
+            state = json.loads(self.run_state(root, "get", "fr", "--json").stdout)
+            self.assertEqual((1, "PASS", "ready"), (state["featureReview"]["round"], state["featureReview"]["status"], state["phase"]))
+            self.assertEqual(["planA"], [item["planId"] for item in state["dispatch"]["history"]])
+
+            for key, value in (("dispatch.roles.reviewer.model", "123"), ("dispatch.roles", "{}"), ("featureReview.round", "9")):
+                bad = self.run_state(root, "set", "fr", key, value, check=False)
+                self.assertNotEqual(0, bad.returncode)
 
     def test_review_cap_rejects_generic_reentry_but_allows_last_review_round(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

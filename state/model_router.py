@@ -209,6 +209,29 @@ VALID_ESCALATION_REASONS = {
 }
 
 
+# Discovery/configured descriptors carry placeholder capability levels derived
+# from legacy classes, never real model facts. Only operator-declared metadata
+# may claim one model reviews more strongly than another.
+EXPLICIT_CAPABILITY_SOURCES = frozenset({"project-override"})
+
+
+def explicit_review_level(value: dict[str, Any]) -> int:
+    """reviewCapability level only when declared explicitly, else 0."""
+    if value.get("reviewCapabilitySource") not in EXPLICIT_CAPABILITY_SOURCES:
+        return 0
+    return CAPABILITY_LEVELS.get(value.get("reviewCapability"), 0)
+
+
+def review_pair(developer: dict[str, Any], reviewer: dict[str, Any], pairs: dict[str, Any]) -> bool:
+    """Curated pairs or explicit capability levels, never price/name heuristics."""
+    if developer["model"] == reviewer["model"]:
+        return False
+    approved = pairs.get(developer["model"], [])
+    return (isinstance(approved, list) and reviewer["model"] in approved) or (
+        explicit_review_level(reviewer) > explicit_review_level(developer) > 0
+    )
+
+
 def escalation_allowed(reason: str, *, same_model_attempts: int, tier_escalations: int, explicit_override: bool = False) -> bool:
     """Keep escalation evidence-based and bounded; no importance-based upgrade."""
     if explicit_override:

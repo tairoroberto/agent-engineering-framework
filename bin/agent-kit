@@ -221,7 +221,7 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     # in each agent so normalization cannot silently widen workspace access.
     permissions += "\n  external_directory: ask"
     instructions = {
-        "orchestrator": "Own decomposition, dependencies, canonical state/evidence, bounded review and final integration. Delegate production work; never edit production code. Default formal work to Developer gates plus one fresh, different, stronger Reviewer including adversarial analysis. QA runs once only for explicit or persisted independent acceptance. Every dispatch includes owned paths/diff. Present an agent-kit ModelProposal and obtain approval of its selected models and ordered fallbacks. Use `agent-kit dispatch run --plan <id> --role <role> --json` for fresh per-invocation model selection; use `dispatch next-fallback` only for approved candidates. A named provider stays strict; explicit auto may cross only authorized providers. Include the approved PROVIDER in native Task payloads, but do not assume Task/subagent can override a loaded agent model. Quota/rate-limit/unavailability is terminal for that child. Confirm cancellation before another writer; if native cancellation is unavailable, block dependent work and report the exact UI action. Do not rewrite agents, routing, plugins, permissions or gates during failover. Exhausted circuits require a new approved proposal. Sync/catalog maintenance is separate and may require restart; preserve project extensions. Missing effective model or effort evidence remains unverified. An external-only global gate failure is EXTERNAL_DIRTY_WORKTREE, not a task defect; never edit/revert that work. Project rules own gates and acceptance.",
+        "orchestrator": "Own decomposition, dependencies, canonical state/evidence, bounded review and final integration. Delegate production work; never edit production code. Default formal work to Developer gates plus one fresh, different, stronger Reviewer including adversarial analysis. QA runs once only for explicit or persisted independent acceptance. Every dispatch includes owned paths/diff. Present an agent-kit ModelProposal (`agent-kit <workflow> <target> --harness opencode --propose --json`) and obtain approval of its selected models and ordered fallbacks; dispatch only its DispatchPlan routes. Omit `--provider` unless the user names one: the manifest default/order applies, and a self-chosen named provider can exclude the approved Reviewer. `routing.py resolve`/`resolve-class` output is discovery only, never a dispatch contract; Reviewer resolution needs `--developer-model` and fails with REVIEW_PAIR_REQUIRED instead of a weaker or same-model Reviewer. After approval run `state.py dispatch <feature> <plan-id>` so compaction or resume keeps the approved models; a whole-diff review uses `state.py review-start/review-result <feature> FEATURE`. Use `agent-kit dispatch run --plan <id> --role <role> --json` for fresh per-invocation model selection; use `dispatch next-fallback` only for approved candidates. A named provider stays strict; explicit auto may cross only authorized providers. Include the approved PROVIDER in native Task payloads, but do not assume Task/subagent can override a loaded agent model. Quota/rate-limit/unavailability is terminal for that child. Confirm cancellation before another writer; if native cancellation is unavailable, block dependent work and report the exact UI action. Do not rewrite agents, routing, plugins, permissions or gates during failover. Exhausted circuits require a new approved proposal. Sync/catalog maintenance is separate and may require restart; preserve project extensions. Missing effective model or effort evidence remains unverified. An external-only global gate failure is EXTERNAL_DIRTY_WORKTREE, not a task defect; never edit/revert that work. Project rules own gates and acceptance.",
         "planner": "Write only scoped specification, design, and task artifacts when required. Never edit canonical state/validation evidence, implement production code, or redefine project architecture.",
         "developer-low": "Implement one bounded low-complexity task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
         "developer": "Implement one bounded task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
@@ -384,6 +384,12 @@ def order_by_project_metadata(routing_map: dict, models: list[dict]) -> None:
     are stably sorted by descriptor: Reviewers by reviewCapability (desc) then
     cost; Developer/QA by cost then codingCapability (desc). Ties and unknown
     candidates keep their configured order.
+
+    Reviewer ordering trusts reviewCapability only from project metadata
+    (the same rule as review pairs); discovered/configured placeholders rank
+    as unknown and keep configured order. Reviewers the operator declared
+    `low` are removed from reviewClasses unless that would leave their
+    provider without a Reviewer.
     """
     models = [item for item in models if isinstance(item, dict) and isinstance(item.get("id"), str)]
     if not any(item.get("metadataSource") == "project-override" for item in models):
@@ -404,10 +410,35 @@ def order_by_project_metadata(routing_map: dict, models: list[dict]) -> None:
                     return (1,)
                 cost = COST_TIER_RANK.get(str(item.get("costTier", "STANDARD")).upper(), 1)
                 if family == "reviewClasses":
-                    return (0, -CAPABILITY_RANK.get(str(item.get("reviewCapability", "medium")), 0), cost)
+                    return (0, -trusted_review_rank(item), cost)
                 return (0, cost, -CAPABILITY_RANK.get(str(item.get("codingCapability", "medium")), 0))
 
             candidates.sort(key=key)
+            if family == "reviewClasses":
+                def declared_low(option: object) -> bool:
+                    item = described.get(option.get("model")) if isinstance(option, dict) else None
+                    return (
+                        item is not None and item.get("metadataSource") == "project-override"
+                        and str(item.get("reviewCapability")) == "low"
+                    )
+
+                # Keep a provider's last Reviewer so a strict provider still
+                # resolves (and then fails with the explicit pair error).
+                providers_with_other = {
+                    option.get("provider") for option in candidates
+                    if isinstance(option, dict) and not declared_low(option)
+                }
+                candidates[:] = [
+                    option for option in candidates
+                    if not declared_low(option) or option.get("provider") not in providers_with_other
+                ]
+
+
+def trusted_review_rank(item: dict) -> int:
+    """reviewCapability rank only when backed by explicit metadata."""
+    if item.get("metadataSource") != "project-override":
+        return 0
+    return CAPABILITY_RANK.get(str(item.get("reviewCapability", "unknown")), 0)
 
 
 def opencode_extra_candidates(

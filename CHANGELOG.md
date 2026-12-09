@@ -6,6 +6,12 @@
 - Accept `jarvix-gateway` as a manifest provider and ship default `reviewPairs` in generated OpenCode, Codex and Claude routing.
 - When the router's cheapest Developer has no declared review pair, propose the next eligible Developer that has one instead of blocking.
 - `init --force --provider <name>` reselects an orchestrator lock that falls outside the new provider allowlist.
+- `routing.py resolve-class ... reviewClasses` now requires `--developer-model` and applies the same review-pair contract as proposals (`reviewPairs`, `[review_pairs]`, explicit `[model_metadata]`); it fails with `REVIEW_PAIR_REQUIRED` instead of returning a same-model or weaker Reviewer from configured order.
+- Review-only proposals (no Developer) prefer a declared review-pair target or explicitly stronger Reviewer over the cheapest one, and keep only equally strong Reviewer fallbacks.
+- Sync orders reviewClasses only by explicit reviewCapability metadata and drops Reviewers the project declares `low` (unless the class would be empty).
+- Orchestrator adapter and protocol: omit `--provider` unless the user names one, treat resolver output as discovery only, and persist the approved plan across compaction.
+- State: `state.py dispatch <feature> <plan-id>` records the approved DispatchPlan (plan/proposal ids, contract hash, role agent/model/provider/fallbacks, bounded history) after verifying its contract hash; `review-start/review-result <feature> FEATURE` record a whole-feature review in `featureReview` with per-plan round limits and the `reviewer` gate.
+- Breaking for direct resolver use: installed Orchestrator guidance from older syncs calls `resolve-class ... reviewClasses` without `--developer-model`, which now exits with `REVIEW_PAIR_REQUIRED`; only placeholder-free `[model_metadata]` (project overrides) counts as explicit reviewCapability.
 - Consumers: run `agent-kit sync`, then declare `[review_pairs]` or `reviewCapability` metadata for project models; approve a new proposal afterwards.
 
 ## 1.9.0

@@ -1,4 +1,12 @@
 {
+  "370c91fd8ec362b70d5240f320cc608b7c3df504137f020c54826f2d693084ab": {
+    "correlationId": "c8f898aa9be7b217bf4f",
+    "snapshot": {
+      "feature": "execution-reliability",
+      "proposalId": "e59642ed861e8a21785f",
+      "task": "T1"
+    }
+  },
   "6c0e5e7260acd846d046440f3f11c82016c308058e2ea2c0ff764bdffbeaecd2": {
     "correlationId": "6dba16cb01aee137f7f7",
     "snapshot": {

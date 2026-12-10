@@ -1,0 +1,213 @@
+{
+  "availableHarnesses": [
+    "opencode",
+    "codex"
+  ],
+  "classification": {
+    "confidence": "HIGH",
+    "reasons": [
+      "task metadata"
+    ],
+    "source": "declared"
+  },
+  "contextCapsule": {
+    "acceptanceCriteria": [],
+    "decisions": [],
+    "dependencies": [],
+    "developerClosure": null,
+    "gates": [
+      "task-gates",
+      "reviewer"
+    ],
+    "knownFailures": [],
+    "objective": "Enforce the TLC artifact boundary",
+    "paths": [
+      "state/spec_contract.py"
+    ]
+  },
+  "contractHash": "2d534110677f95f7517d83d4a55c556582bb4aa573ff6c8ebe5f4bf381f002f6",
+  "createdAt": "2026-12-10T20:32:13+00:00",
+  "feature": "execution-reliability",
+  "harness": "opencode",
+  "inputs": {
+    "catalog": "ebe4aa2376c43d22d03b98df1be8a23f52fa542f243d591ba086a385842dda72",
+    "configuration": "37c5e06543f14d0c51756808c2a160f301449031fb4c26128112c47b641f9b40",
+    "state": "774a892d2139cd5e80763f8b124017f6fa970d8a511a34bd4cf0aec2c54135e3",
+    "tasks": "c0a831ca633c5e4099d2be593f015e3e6ff267a5a0435340e05e4c0605926bb9"
+  },
+  "kind": "ModelProposal",
+  "preflight": null,
+  "proposalId": "e59642ed861e8a21785f",
+  "provider": "openai",
+  "providerOrder": [],
+  "reviewPairs": {},
+  "roles": [
+    {
+      "alternatives": [
+        {
+          "agent": "orchestrator",
+          "class": "premium",
+          "costTier": "PREMIUM",
+          "disabledReason": null,
+          "eligible": true,
+          "estimate": {
+            "cost": null,
+            "costMicrounits": null,
+            "costUnknown": true,
+            "samples": 0,
+            "tokens": null
+          },
+          "model": "openai/gpt-5.6-sol",
+          "provider": "openai",
+          "reasoningEffort": "low",
+          "reviewCapability": "high",
+          "reviewCapabilitySource": "configured"
+        }
+      ],
+      "crossHarnessAlternatives": [],
+      "family": "modelClasses",
+      "floor": "capability-first",
+      "justification": "best available reasoning/tool balance within provider",
+      "locked": true,
+      "recommended": {
+        "agent": "orchestrator",
+        "class": "premium",
+        "costTier": "PREMIUM",
+        "disabledReason": null,
+        "eligible": true,
+        "estimate": {
+          "cost": null,
+          "costMicrounits": null,
+          "costUnknown": true,
+          "samples": 0,
+          "tokens": null
+        },
+        "model": "openai/gpt-5.6-sol",
+        "provider": "openai",
+        "reasoningEffort": "low",
+        "reviewCapability": "high",
+        "reviewCapabilitySource": "configured"
+      },
+      "role": "orchestrator",
+      "routing": {
+        "budgets": {
+          "context": "HIGH",
+          "output": "MEDIUM",
+          "reasoning": "HIGH"
+        },
+        "costTier": "PREMIUM",
+        "estimatedCost": null,
+        "estimatedInputTokens": 12000,
+        "estimatedOutputTokens": 4000,
+        "provider": "openai",
+        "rationale": "best available reasoning/tool balance within provider",
+        "requiredCapabilities": [
+          "reasoning",
+          "tools"
+        ],
+        "role": "orchestrator",
+        "selectedModel": "openai/gpt-5.6-sol",
+        "selectionStrategy": "CAPABILITY_FIRST"
+      }
+    },
+    {
+      "alternatives": [
+        {
+          "agent": "reviewer-specialist-openai",
+          "class": "premium",
+          "costTier": "PREMIUM",
+          "disabledReason": null,
+          "eligible": true,
+          "estimate": {
+            "cost": null,
+            "costMicrounits": null,
+            "costUnknown": true,
+            "samples": 0,
+            "tokens": null
+          },
+          "model": "openai/gpt-5.6-sol",
+          "provider": "openai",
+          "reasoningEffort": "medium",
+          "reviewCapability": "high",
+          "reviewCapabilitySource": "configured"
+        },
+        {
+          "agent": "reviewer-openai",
+          "class": "standard",
+          "costTier": "STANDARD",
+          "disabledReason": null,
+          "eligible": true,
+          "estimate": {
+            "cost": null,
+            "costMicrounits": null,
+            "costUnknown": true,
+            "samples": 0,
+            "tokens": null
+          },
+          "model": "openai/gpt-5.6-terra",
+          "provider": "openai",
+          "reasoningEffort": "medium",
+          "reviewCapability": "medium",
+          "reviewCapabilitySource": "configured"
+        }
+      ],
+      "crossHarnessAlternatives": [],
+      "family": "reviewClasses",
+      "floor": "cost-first",
+      "justification": "cheapest available model satisfying review",
+      "locked": false,
+      "recommended": {
+        "agent": "reviewer-openai",
+        "class": "standard",
+        "costTier": "STANDARD",
+        "disabledReason": null,
+        "eligible": true,
+        "estimate": {
+          "cost": null,
+          "costMicrounits": null,
+          "costUnknown": true,
+          "samples": 0,
+          "tokens": null
+        },
+        "model": "openai/gpt-5.6-terra",
+        "provider": "openai",
+        "reasoningEffort": "medium",
+        "reviewCapability": "medium",
+        "reviewCapabilitySource": "configured"
+      },
+      "role": "reviewer",
+      "routing": {
+        "budgets": {
+          "context": "LOW",
+          "output": "LOW",
+          "reasoning": "LOW"
+        },
+        "costTier": "STANDARD",
+        "estimatedCost": null,
+        "estimatedInputTokens": 2000,
+        "estimatedOutputTokens": 2000,
+        "provider": "openai",
+        "rationale": "cheapest available model satisfying review",
+        "requiredCapabilities": [
+          "review"
+        ],
+        "role": "reviewer",
+        "selectedModel": "openai/gpt-5.6-terra",
+        "selectionStrategy": "COST_FIRST"
+      }
+    }
+  ],
+  "schemaVersion": 1,
+  "status": "PROPOSED",
+  "target": "execution-reliability",
+  "task": "T1",
+  "taskClass": {
+    "complexity": "MEDIUM",
+    "risk": "MEDIUM"
+  },
+  "verification": [
+    "task-gates",
+    "reviewer"
+  ],
+  "workflow": "review"
+}

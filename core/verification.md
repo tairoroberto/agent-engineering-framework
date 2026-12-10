@@ -1,5 +1,11 @@
 # Verification
 
+Opt-in measured gates use `state.py gate-run <feature> <task> <configured-name>`
+and the project's `[quality.gates.<name>]` configuration. They are separate from
+agent-supplied evidence. See `docs/execution-reliability.md` for the supported
+offline sandbox boundary. Unknown environments block, never pass. No automatic
+hook installation, code correction, integration or model dispatch is implied.
+
 Project rules select commands and acceptance depth. Profiles provide discovery guidance only. Implementers run targeted gates; independent review and verification occur when scope/risk warrants them. A passing command proves only that command. Record command, result, scope, executor, and the evaluated source boundary.
 
 Choose the smallest verification that can detect a defect in the changed

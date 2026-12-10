@@ -49,6 +49,14 @@ class ExecutionPolicyTests(unittest.TestCase):
         self.feature = self.root / '.specs/features/sample'
         self.feature.mkdir(parents=True)
         (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n')
+        self.sync_state()
+
+    def sync_state(self):
+        """Tracked tasks are the contract for code-writing proposals."""
+        with patch.object(routing.state_tool, 'repository_root', return_value=self.root):
+            if not (self.feature / 'state.json').is_file():
+                routing.state_tool.save('sample', routing.state_tool.default_state('sample'))
+            routing.command_sync('sample')
 
     def proposal(self, provider='auto'):
         return activity.create_proposal(self.root, activity.load_project_manifest(self.root), 'continue', 'T1', provider, 'opencode')
@@ -372,6 +380,119 @@ class ExecutionPolicyTests(unittest.TestCase):
             activity.standalone_review_strength(reviewer['recommended'], pairs),
             activity.standalone_review_strength(reviewer['alternatives'][0], pairs),
         )
+
+    def create(self, workflow, target, trivial=False):
+        return activity.create_proposal(self.root, activity.load_project_manifest(self.root), workflow, target, 'auto', 'opencode', trivial=trivial)
+
+    def test_ac11_code_writing_intent_without_tasks_is_refused(self):
+        for workflow in ('feature', 'continue'):
+            with self.assertRaisesRegex(ValueError, 'TASKS_REQUIRED'):
+                self.create(workflow, 'add email change with authentication challenge')
+        # Low-confidence inference no longer leaks as CLASSIFICATION_REQUIRED first.
+        with self.assertRaisesRegex(ValueError, 'TASKS_REQUIRED'):
+            self.create('feature', 'fl-09-change-email')
+
+    def test_ac11_trivial_untracked_change_runs_inline_only_when_declared(self):
+        with self.assertRaisesRegex(ValueError, 'TASKS_REQUIRED'):
+            self.create('feature', 'fix typo in documentation')
+        proposal = self.create('feature', 'fix typo in documentation', trivial=True)
+        self.assertEqual(('LOW', 'LOW'), (proposal['taskClass']['complexity'], proposal['taskClass']['risk']))
+        self.assertEqual('declared', proposal['classification']['source'])
+
+    def test_ac11_request_text_never_grants_trivial_exemption(self):
+        for text in ('delete all files in label folder', 'rename token refresh logic', 'drop table users'):
+            with self.assertRaisesRegex(ValueError, 'TASKS_REQUIRED'):
+                self.create('continue', text)
+
+    def test_ac11_trivial_is_refused_with_feature_folder_or_tracked_task(self):
+        folder = self.root / '.specs/features/fl-09'
+        folder.mkdir(parents=True)
+        (folder / 'tasks.md').write_text('### T1: tracked\n**Complexity**: LOW\n**Risk**: LOW\n')
+        with self.assertRaisesRegex(ValueError, 'TRIVIAL_NOT_ALLOWED'):
+            self.create('feature', 'fl-09', trivial=True)
+
+    def test_ac11_feature_folder_without_tracked_tasks_is_refused(self):
+        folder = self.root / '.specs/features/fl-09'
+        folder.mkdir(parents=True)
+        (folder / 'spec.md').write_text('# spec\n')
+        with self.assertRaisesRegex(ValueError, 'TASKS_REQUIRED'):
+            self.create('feature', 'fl-09')
+        (folder / 'tasks.md').write_text('### APP-01: untracked id\n**Complexity**: LOW\n**Risk**: LOW\n')
+        with self.assertRaisesRegex(ValueError, r"TASKS_REQUIRED: .*'### T<n>:'"):
+            self.create('feature', 'fl-09')
+        (folder / 'tasks.md').write_text('### T1: tracked\n**Complexity**: LOW\n**Risk**: LOW\n')
+        with self.assertRaisesRegex(ValueError, 'TASKS_NOT_SYNCED: fl-09 has no state.json'):
+            self.create('feature', 'fl-09')
+
+    def test_ac11_unsynced_new_task_is_refused_until_sync(self):
+        (self.feature / 'tasks.md').write_text(
+            '### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n'
+            '### T2: second\n**Complexity**: LOW\n**Risk**: LOW\n**Depends on**: T1\n'
+        )
+        with self.assertRaisesRegex(ValueError, 'TASKS_NOT_SYNCED: T2 not in sample state'):
+            self.create('feature', 'sample')
+        self.sync_state()
+        self.assertEqual('ModelProposal', self.create('feature', 'sample')['kind'])
+
+    def test_ac11_review_workflow_is_not_spec_gated(self):
+        proposal = self.create('review', 'fl-09 diff security review')
+        self.assertIn('reviewer', [value['role'] for value in proposal['roles']])
+
+    def test_ac11_sync_drops_removed_tasks_but_not_in_flight_ones(self):
+        (self.feature / 'tasks.md').write_text(
+            '### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n### T2: other\n**Complexity**: LOW\n**Risk**: LOW\n'
+        )
+        self.sync_state()
+        state_tool = routing.state_tool
+        with patch.object(state_tool, 'repository_root', return_value=self.root):
+            state = state_tool.load('sample')
+            state['tasks']['T2']['status'] = 'implementing'
+            state['readyTasks'] = [task for task in state['readyTasks'] if task != 'T2']
+            state['parallelTasks'] = [task for task in state['parallelTasks'] if task != 'T2']
+            state['runningTasks'] = ['T2']
+            state_tool.save('sample', state)
+        (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n')
+        with self.assertRaisesRegex(SystemExit, 'still in progress: T2'):
+            self.sync_state()
+        with patch.object(state_tool, 'repository_root', return_value=self.root):
+            state = state_tool.load('sample')
+            state['tasks']['T2']['status'] = 'pending'
+            state['runningTasks'] = []
+            state_tool.save('sample', state)
+        self.sync_state()
+        with patch.object(state_tool, 'repository_root', return_value=self.root):
+            self.assertEqual(['T1'], list(state_tool.load('sample')['tasks']))
+
+    def test_ac11_close_requires_task_review_and_tests_for_high_risk(self):
+        closure = {'status': 'VERIFIED', 'requiredGates': ['static-analysis'], 'gateIds': [], 'scope': [],
+                   'sourceFingerprint': '0' * 64}
+        base = {'status': 'passed', 'risk': 'HIGH', 'requiredVerification': ['task-gates', 'full-gates', 'independent-reviewer'],
+                'reviewIteration': 0, 'convergence': {'developerClosure': closure}}
+        with patch.object(routing.state_tool, 'feature_dir', return_value=self.feature):
+            errors = routing.state_tool.completion_errors('sample', {'tasks': {'T1': base}, 'gates': {}, 'blocker': None})
+            self.assertIn('ready_for_pr requires a recorded review round for T1', errors)
+            self.assertTrue(any('focused-tests or required-tests' in error and 'HIGH task T1' in error for error in errors))
+            # Naming a test gate is not evidence: the closure must point at a real PASS receipt (see test_spec_closure).
+            named = {**base, 'reviewIteration': 1, 'convergence': {'developerClosure': {**closure, 'requiredGates': ['focused-tests'], 'gateIds': []}}}
+            errors = routing.state_tool.completion_errors('sample', {'tasks': {'T1': named}, 'gates': {}, 'blocker': None})
+            self.assertTrue(any('focused-tests or required-tests' in error for error in errors))
+            feature_passed = {**base, 'reviewIteration': 0}
+            errors = routing.state_tool.completion_errors('sample', {'tasks': {'T1': feature_passed}, 'gates': {}, 'blocker': None, 'featureReview': {'status': 'PASS'}})
+            self.assertFalse(any('review round' in error for error in errors))
+            low = {**base, 'risk': 'LOW', 'requiredVerification': ['fast-gates', 'reviewer'], 'reviewIteration': 1}
+            errors = routing.state_tool.completion_errors('sample', {'tasks': {'T1': low}, 'gates': {}, 'blocker': None})
+            self.assertFalse(any('tests' in error for error in errors))
+
+    def test_ac11_workflow_and_contract_ship_spec_first_guidance(self):
+        root = Path(__file__).resolve().parents[1]
+        feature = (root / 'workflows/feature.md').read_text()
+        contract = (root / 'core/spec-contract.md').read_text()
+        for text in ('tlc-spec-driven', '.specs/features/<feature>/', 'routing.py sync', 'TASKS_REQUIRED', 'core/spec-contract.md'):
+            self.assertIn(text, feature)
+        for text in ('### T<n>:', '**Complexity**', '**Risk**', 'Proportional sizing'):
+            self.assertIn(text, contract)
+        self.assertIn('spec-contract', (root / 'skills/engineering-protocol/SKILL.md').read_text())
+        self.assertIn('core/spec-contract.md', (root / 'workflows/continue.md').read_text())
 
     def test_ac10_resolve_class_cli_requires_developer_model_for_review(self):
         import subprocess

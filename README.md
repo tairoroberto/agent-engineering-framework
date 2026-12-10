@@ -136,6 +136,11 @@ OpenCode 1 and 2 share the same generated adapters. The framework detects the in
 
 ## Portable state and cross-harness continuation
 
+Opt-in [execution reliability tools](docs/execution-reliability.md) add TLC
+artifact validation, offline measured gates, source-bound checkpoints and explicit
+worktree/resource leases. These foundations do not enable parallel dispatch or
+automatic correction by themselves. Real model-switch acceptance remains separate.
+
 The framework default stores compact, harness-neutral work state in
 `.specs/features/<feature>/state.json`. The managed `state/` assets provide a
 schema plus `state.py` and `validate_state.py`. Use `state.py new <feature>`,
@@ -167,6 +172,11 @@ invented. If no capable executable candidate remains, report the actual missing
 capability.
 
 ## Execution convergence
+
+Approved implementation permits one local atomic commit per `passed` task after
+required gates and independent review, only in an isolated task/delivery branch.
+Push, PR, merge and deploy remain separately authorized. Existing mixed-owner
+work is never absorbed. See [local commit policy](core/commits.md).
 
 After plan/task approval, execute all ready tasks in dependency order without
 routine continuation questions. Complete related edits before routine checks;
@@ -227,6 +237,8 @@ For a simple task, load project rules, relevant profile, and source; remain sing
 ## Shared workflows and commands
 
 The canonical workflows are `continue`, `feature`, and `review` under `workflows/`. They compose the engineering protocol; they do not duplicate its orchestration, Caveman, memory, review, or verification policy. `agent-kit sync` exposes them as OpenCode `/continue`, `/feature`, and `/review` adapters. `agent-kit install` exposes equivalent Codex global prompts as `/prompts:continue`, `/prompts:feature`, and `/prompts:review`; Codex custom prompts are global by product design, so no absolute framework path is written to consumers. Restart or open a new Codex session after installing prompts.
+
+`/feature` is spec-first: unless the operator declares an untracked LOW/LOW edit with `--trivial`, the Orchestrator runs `tlc-spec-driven` Specify/Tasks into `.specs/features/<feature>/`, stops for approval, syncs `### T<n>:` tasks into state, and only then proposes models; `agent-kit feature|continue` enforces this with `TASKS_REQUIRED`/`TASKS_NOT_SYNCED`. See [spec and task contract](core/spec-contract.md).
 
 Projects can add verification commands or workflow defaults through their rules/profile layer. A narrowly scoped, reviewed post-workflow hook may be declared in `[workflows.<name>]` in the project manifest when a project state owner must perform a final action; it may add project closure behavior but cannot remove framework verification/review requirements. Projects must not fork a workflow to do so. `agent-kit doctor` reports missing workflows, stale OpenCode adapters, and unavailable Codex prompts; `agent-kit diff` previews OpenCode adapter changes.
 

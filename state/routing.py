@@ -412,6 +412,31 @@ def command_sync(feature: str) -> dict[str, Any]:
     if state.get("schemaVersion") != 2:
         raise SystemExit(f"feature {feature} uses schema v1; run state.py migrate {feature}")
     task_states = state.setdefault("tasks", {})
+    # tasks.md is authoritative: a task removed during spec revision leaves
+    # state, except work already in flight, which must be finished or
+    # explicitly blocked first so its evidence is not silently dropped.
+    removed = sorted(set(task_states) - set(tasks))
+    in_flight = [task_id for task_id in removed
+                 if isinstance(task_states[task_id], dict)
+                 and task_states[task_id].get("status") in {"implementing", "gates", "reviewing", "fixing", "qa"}]
+    if in_flight:
+        raise SystemExit(
+            "tasks removed from tasks.md are still in progress: " + ", ".join(in_flight)
+            + "; finish them or mark them blocked before removing"
+        )
+    with_evidence = [task_id for task_id in removed if (
+        task_states[task_id].get("reviewIteration", 0)
+        or task_states[task_id].get("status") in {"passed", "failed", "escalated"}
+        or any(task_states[task_id].get("convergence", {}).get(key)
+               for key in ("developerClosure", "gateLedger", "reviewFindings", "lastStop", "noProgressRounds"))
+        or any(receipt.get("task") == task_id for receipt in state.get("gates", {}).values() if isinstance(receipt, dict))
+    )]
+    if with_evidence:
+        raise SystemExit("TASK_RETIREMENT_REQUIRES_RECONCILIATION: preserve execution history for " + ", ".join(with_evidence))
+    for task_id in removed:
+        del task_states[task_id]
+        if state.get("currentTask") == task_id:
+            state["currentTask"] = None
     statuses: dict[str, str] = {}
     for task_id, task in tasks.items():
         current = task_states.get(task_id, {})

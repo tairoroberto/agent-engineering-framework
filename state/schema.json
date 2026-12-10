@@ -15,6 +15,7 @@
     "tasks": {"type": "object"},
     "gates": {"type": "object", "additionalProperties": {"type": "object", "required": ["result", "command", "evidence", "at"], "properties": {"result": {"enum": ["PASS", "FAIL", "SKIP", "EXTERNAL"]}, "command": {"type": "string"}, "evidence": {"type": "string"}, "at": {"type": "string"}}}},
     "handoff": {"type": ["object", "null"]},
+    "checkpoint": {"type": "object"},
     "lastHarness": {"enum": ["opencode", "codex", "copilot", "claude", "human", null]},
     "lastAgent": {"type": ["string", "null"]},
     "lastModel": {"type": ["string", "null"]},

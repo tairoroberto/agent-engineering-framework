@@ -121,6 +121,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
                 encoding="utf-8",
             )
             subprocess.run([sys.executable, str(ROOT / "state/state.py"), "new", "sample"], cwd=root, check=True, capture_output=True)
+            subprocess.run([sys.executable, str(ROOT / "state/routing.py"), "sync", "sample"], cwd=root, check=True, capture_output=True)
             manifest = {
                 "harnesses": ["opencode"], "provider": {"default": "openai", "allowed": ["openai"], "strict": True},
                 "decision": {"enabled": True, "mode": "shadow", "audit_path": ".agent-managed/runtime/decision-audit.jsonl"},
@@ -167,6 +168,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text("### T008: disabled shadow\n**Complexity**: LOW\n**Risk**: LOW\n", encoding="utf-8")
             subprocess.run([sys.executable, str(ROOT / "state/state.py"), "new", "sample"], cwd=root, check=True, capture_output=True)
+            subprocess.run([sys.executable, str(ROOT / "state/routing.py"), "sync", "sample"], cwd=root, check=True, capture_output=True)
             manifest = {"harnesses": ["opencode"], "decision": {"enabled": False}}
             proposal = activity.create_proposal(root, manifest, "continue", "T008", "openai", "opencode")
             plan = activity.approve_proposal(root, proposal["proposalId"], [])

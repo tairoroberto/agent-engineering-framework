@@ -2974,6 +2974,7 @@ def command_activity(args: argparse.Namespace) -> None:
                 fail(f"{args.command} requires a task, feature, or intent when creating a proposal")
             proposal = activity_runtime.create_proposal(
                 root, data, args.command, args.target, args.provider, args.harness,
+                trivial=getattr(args, "trivial", False),
             )
             if args.propose:
                 value = proposal
@@ -3089,7 +3090,7 @@ def command_route(args: argparse.Namespace) -> None:
     data = parse_manifest(root)
     os.environ["AGENT_FRAMEWORK_CONSUMER_ROOT"] = str(root)
     try:
-        value = activity_runtime.create_proposal(root, data, args.workflow, args.target, args.provider, args.harness)
+        value = activity_runtime.create_proposal(root, data, args.workflow, args.target, args.provider, args.harness, trivial=getattr(args, "trivial", False))
     except ValueError as error:
         fail(str(error))
     if args.json or args.route_command == "simulate":
@@ -3202,6 +3203,7 @@ def main() -> None:
         activity.add_argument("--provider-order", nargs="+", metavar="PROVIDER", help="activity-local order of all authorized providers; implies auto")
         activity.add_argument("--harness", choices=SUPPORTED_HARNESSES)
         activity.add_argument("--propose", action="store_true")
+        activity.add_argument("--trivial", action="store_true", help="declare a LOW/LOW change with no feature folder; runs without tasks")
         activity.add_argument("--approve")
         activity.add_argument("--model", action="append", default=[])
         activity.add_argument("--yes", action="store_true")
@@ -3261,6 +3263,7 @@ def main() -> None:
         route_parser.add_argument("--workflow", choices=tuple(WORKFLOWS), default="continue")
         route_parser.add_argument("--provider", choices=("auto", *MANIFEST_PROVIDERS), default=None, help="execution provider; omitted uses the project default when configured")
         route_parser.add_argument("--harness", choices=SUPPORTED_HARNESSES)
+        route_parser.add_argument("--trivial", action="store_true")
         route_parser.add_argument("--json", action="store_true")
     route.set_defaults(func=command_route)
     version = sub.add_parser("version")

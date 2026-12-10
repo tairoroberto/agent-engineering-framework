@@ -1066,6 +1066,7 @@ class AgentKitTest(unittest.TestCase):
             feature.mkdir(parents=True)
             tasks = feature / "tasks.md"
             tasks.write_text("### T33: update documentation copy\n", encoding="utf-8")
+            self.sync_feature(root, "sample")
 
             proposed = self.run_cli(
                 root, "continue", "T33", "--harness", "opencode",
@@ -1133,6 +1134,7 @@ class AgentKitTest(unittest.TestCase):
                 "### T34: security authorization change\n**Complexity**: HIGH\n**Risk**: HIGH\n",
                 encoding="utf-8",
             )
+            self.sync_feature(root, "sample")
             high = json.loads(self.run_cli(
                 root, "continue", "T34", "--harness", "opencode",
                 "--provider", "openai", "--propose", "--json",
@@ -1158,6 +1160,7 @@ class AgentKitTest(unittest.TestCase):
                 "**Expected Evidence**: Invalid input fails\n**Reference**: lib/test_fields.py\n",
                 encoding="utf-8",
             )
+            self.sync_feature(root, "sample")
             source = root / "lib" / "field.py"
             source.parent.mkdir()
             source.write_text("value = 1\n", encoding="utf-8")
@@ -1229,6 +1232,7 @@ class AgentKitTest(unittest.TestCase):
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text("### T1: update a document\n**Complexity**: LOW\n**Risk**: LOW\n", encoding="utf-8")
+            self.sync_feature(root, "sample")
             proposal = json.loads(self.run_cli(
                 root, "continue", "T1", "--harness", "opencode", "--provider", "opencode", "--propose", "--json", env=env,
             ).stdout)
@@ -1287,7 +1291,7 @@ class AgentKitTest(unittest.TestCase):
             root = Path(raw) / "consumer"
             root.mkdir()
             self.run_cli(root, "init", "--profile", "generic")
-            result = self.run_cli(root, "feature", "small documentation change", check=False)
+            result = self.run_cli(root, "feature", "small documentation change", "--trivial", check=False)
             self.assertNotEqual(0, result.returncode)
             self.assertIn("INTERACTION_REQUIRED", result.stderr)
 
@@ -1946,6 +1950,12 @@ class AgentKitTest(unittest.TestCase):
         if check and result.returncode:
             raise subprocess.CalledProcessError(result.returncode, command, stdout, stderr)
         return result
+
+    def sync_feature(self, root: Path, feature: str) -> None:
+        """Create and synchronize state so tasks.md is the tracked contract."""
+        if not (root / ".specs/features" / feature / "state.json").is_file():
+            self.run_state(root, "new", feature)
+        subprocess.run(["python3", str(ROUTING), "sync", feature], cwd=root, check=True, capture_output=True)
 
     def run_state(self, root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["python3", str(STATE), *args], cwd=root, check=check, text=True, capture_output=True)

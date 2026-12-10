@@ -20,6 +20,11 @@ Commands:
   state.py migrate <feature>
   state.py validate <feature>
   state.py close <feature>
+  state.py spec-validate <feature>
+  state.py gate-run <feature> <task> <configured-gate>
+  state.py checkpoint <feature> <task> <scope-path> [<scope-path> ...]
+  state.py recover <feature>
+  state.py task-checkpoint <feature> <task> <configured-checkpoint>
 """
 
 from __future__ import annotations
@@ -54,9 +59,11 @@ GATE_KINDS = {
     "format", "static-analysis", "lint", "focused-tests", "required-tests", "build",
 }
 GATE_ROLES = {"developer", "qa", "human"}
+TEST_GATE_KINDS = {"focused-tests", "required-tests"}
 EXTERNAL_GATE_CLASSIFICATIONS = {
     "EXTERNAL_DIRTY_WORKTREE", "PROVIDER_UNAVAILABLE", "TOOL_UNAVAILABLE",
     "INFRASTRUCTURE_UNAVAILABLE", "KNOWN_BASELINE",
+    "SOURCE_CHANGED",
 }
 REVIEW_RESULTS = {"PASS", "CHANGES_REQUESTED"}
 REVIEW_SEVERITY_ALIASES = {
@@ -119,7 +126,7 @@ V2_REQUIRED_KEYS = REQUIRED_KEYS | {
 }
 # Optional V2 records: the approved DispatchPlan projection and the latest
 # feature-scope (whole diff) review. Older state stays valid without them.
-V2_OPTIONAL_KEYS = {"dispatch", "featureReview"}
+V2_OPTIONAL_KEYS = {"dispatch", "featureReview", "checkpoint"}
 FEATURE_REVIEW = "FEATURE"
 PLAN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 PLANS_DIR = Path(".agent-managed/runtime/plans")
@@ -611,7 +618,7 @@ def validate_dispatch(value: Any) -> list[str]:
 def validate_feature_review(value: Any) -> list[str]:
     if value is None:
         return []
-    allowed = {"planId", "agent", "model", "round", "status", "findings", "startedAt", "at"}
+    allowed = {"planId", "agent", "model", "round", "status", "findings", "startedAt", "at", "boundaryFingerprint"}
     if not isinstance(value, dict) or set(value) - allowed:
         return ["featureReview must be an object with planId, agent, model, round, status, findings, startedAt, at"]
     errors: list[str] = []
@@ -850,6 +857,12 @@ def validate_state(state: dict[str, Any], expected_feature: str | None = None) -
         errors.extend(validate_compact_metrics(state.get("metrics")))
         errors.extend(validate_dispatch(state.get("dispatch")))
         errors.extend(validate_feature_review(state.get("featureReview")))
+        if "checkpoint" in state:
+            try:
+                from .execution import checkpoint_errors
+            except ImportError:
+                from execution import checkpoint_errors
+            errors.extend(checkpoint_errors(state["checkpoint"]))
     errors.extend(sensitive_memory_errors(state))
     gates = state.get("gates")
     if not isinstance(gates, dict):
@@ -910,8 +923,87 @@ def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
             errors.append(f"ready_for_pr requires empty {key}")
     task_records = [value for value in tasks.values() if isinstance(value, dict)] if isinstance(tasks, dict) else []
     for task_id, task in ((task_id, value) for task_id, value in tasks.items() if isinstance(value, dict)):
-        if "convergence" in task and not isinstance(task.get("convergence", {}).get("developerClosure"), dict):
+        closure = task.get("convergence", {}).get("developerClosure") if isinstance(task.get("convergence"), dict) else None
+        if "convergence" in task and not isinstance(closure, dict):
             errors.append(f"ready_for_pr requires Developer Closure for {task_id}")
+        required = task.get("requiredVerification")
+        if not isinstance(required, list):
+            continue
+        # A task marked passed by hand must still show its review round and,
+        # when risky, task-level test evidence; the feature gate alone is not
+        # proof that this task's behavior was exercised.
+        # A feature-level review that ended PASS covers every task's Reviewer
+        # requirement; otherwise each task needs its own recorded review round.
+        feature_review_passed = isinstance(state.get("featureReview"), dict) and state["featureReview"].get("status") == "PASS"
+        if {"reviewer", "independent-reviewer"} & set(required) and not feature_review_passed and not (
+            isinstance(task.get("reviewIteration"), int) and task["reviewIteration"] >= 1
+        ):
+            errors.append(f"ready_for_pr requires a recorded review round for {task_id}")
+        feature_review = state.get("featureReview", {})
+        feature_coverage_current = (feature_review_passed and isinstance(closure, dict)
+                                    and feature_review.get("boundaryFingerprint") == feature_review_boundary(state))
+        if {"reviewer", "independent-reviewer"} & set(required) and not feature_coverage_current:
+            reviews = [receipt for receipt in state.get("gates", {}).values()
+                       if isinstance(receipt, dict) and receipt.get("task") == task_id and receipt.get("role") == "reviewer"]
+            latest_review = max(reviews, key=lambda receipt: str(receipt.get("at", "")), default={})
+            review_at = evidence_time(latest_review.get("at"))
+            thresholds = [evidence_time(value) for value in (
+                state.get("created"), task.get("evidenceSince"), closure.get("at") if isinstance(closure, dict) else None
+            ) if value]
+            try:
+                current_source = source_fingerprint(normalized_scope(closure.get("scope", []))) if isinstance(closure, dict) else None
+            except (OSError, ValueError, TypeError, SystemExit):
+                current_source = None
+            if (latest_review.get("result") != "PASS" or not current_source
+                    or review_at is None or any(stamp is None or review_at < stamp for stamp in thresholds)
+                    or latest_review.get("sourceFingerprint") != current_source
+                    or task.get("convergence", {}).get("reviewFindings") and any(
+                        finding.get("severity") in {"BLOCKER", "MAJOR"}
+                        for finding in task["convergence"]["reviewFindings"])):
+                errors.append(f"ready_for_pr requires current successful review for {task_id}")
+        if task.get("risk") in {"HIGH", "CRITICAL"}:
+            test_pass = False
+            try:
+                if isinstance(closure, dict) and closure.get("status") == "VERIFIED":
+                    scope = normalized_scope(closure.get("scope", []))
+                    source = source_fingerprint(scope)
+                    if source == closure.get("sourceFingerprint"):
+                        for kind in TEST_GATE_KINDS:
+                            if kind not in closure.get("requiredGates", []):
+                                continue
+                            latest = latest_gate_for(state, task_id, kind, source)
+                            if latest is None:
+                                continue
+                            gate_id, receipt = latest
+                            if (
+                                gate_id not in closure.get("gateIds", [])
+                                or receipt.get("role") != "developer"
+                                or receipt.get("result") != "PASS"
+                                or receipt.get("scope") != scope
+                            ):
+                                continue
+                            if any(
+                                not isinstance(receipt.get(key), str) or not receipt[key].strip()
+                                or re.search(r"compatibility record|migrated legacy|not supplied|\b(?:TBD|TODO|placeholder|pending)\b|<[^>]+>", receipt[key], re.IGNORECASE)
+                                for key in ("command", "evidence")
+                            ):
+                                continue
+                            if receipt.get("gateFingerprint") != gate_fingerprint(
+                                task_id, kind, receipt["command"], scope, source, role="developer"
+                            ):
+                                continue
+                            at = evidence_time(receipt.get("at"))
+                            thresholds = [stamp for value in (state.get("created"), task.get("evidenceSince"))
+                                          if (stamp := evidence_time(value)) is not None]
+                            if at is None or any(at < stamp for stamp in thresholds):
+                                continue
+                            test_pass = True
+                            break
+            except (OSError, ValueError, TypeError, SystemExit):
+                # Unreadable or invalid source boundaries cannot prove closure.
+                test_pass = False
+            if not test_pass:
+                errors.append(f"ready_for_pr requires focused-tests or required-tests Developer PASS for current source in Developer Closure for {task.get('risk')} task {task_id}")
     verification_declared = any(isinstance(value.get("requiredVerification"), list) for value in task_records)
     if verification_declared:
         all_verification = {
@@ -1118,7 +1210,8 @@ def compatibility_gate_evidence() -> str:
     return "compatibility record: command/evidence not supplied by caller"
 
 
-def command_gate(feature: str, gate: str, result: str, details: list[str]) -> None:
+def command_gate(feature: str, gate: str, result: str, details: list[str], *,
+                 execution_source: str | None = None, execution_metadata: dict[str, Any] | None = None) -> None:
     if not TASK_RE.fullmatch(gate):
         fail(f"invalid gate id: {gate}")
     result = result.upper()
@@ -1142,6 +1235,8 @@ def command_gate(feature: str, gate: str, result: str, details: list[str]) -> No
         "command": command,
         "evidence": evidence,
     }
+    if execution_metadata:
+        receipt.update(execution_metadata)
     task_id = metadata.get("task")
     if task_id is not None:
         task = task_record(state, str(task_id))
@@ -1152,7 +1247,9 @@ def command_gate(feature: str, gate: str, result: str, details: list[str]) -> No
         if kind not in GATE_KINDS:
             fail(f"invalid gate kind: {kind!r}")
         scope = normalized_scope(list(metadata.get("scope", [])))
-        source = source_fingerprint(scope)
+        source = execution_source if execution_source is not None else source_fingerprint(scope)
+        if not FINGERPRINT_RE.fullmatch(source):
+            fail("invalid execution source fingerprint")
         fingerprint = gate_fingerprint(str(task_id), kind, command, scope, source, role=role)
         receipt.update({
             "task": task_id,
@@ -1281,6 +1378,12 @@ def command_developer_close(feature: str, task_id: str, details: list[str]) -> N
         "knownFailures": [],
         "at": now(),
     }
+    measured = [state["gates"][gate] for gate in gate_ids if "manifestFingerprint" in state["gates"][gate]]
+    if measured:
+        manifest_source = source_fingerprint([".agent-framework.toml"])
+        if any(receipt["manifestFingerprint"] != manifest_source for receipt in measured):
+            fail("developer closure requires current gate configuration")
+        convergence["developerClosure"]["manifestFingerprint"] = manifest_source
     task["status"] = "gates"
     task["blockReason"] = None
     state["phase"] = "gates"
@@ -1351,6 +1454,21 @@ def command_dispatch(feature: str, plan_id: str) -> None:
     print(json.dumps({"dispatch": plan_id, "roles": {role: value["model"] for role, value in roles.items()}}))
 
 
+def feature_review_boundary(state: dict[str, Any]) -> str:
+    boundary = {}
+    for task_id, task in state.get("tasks", {}).items():
+        closure = task.get("convergence", {}).get("developerClosure")
+        source = None
+        if isinstance(closure, dict):
+            try:
+                source = source_fingerprint(normalized_scope(closure.get("scope", [])))
+            except (OSError, ValueError, TypeError, SystemExit):
+                source = "unavailable"
+        boundary[task_id] = {"closure": closure, "source": source, "evidenceSince": task.get("evidenceSince"),
+                             "findings": task.get("convergence", {}).get("reviewFindings", [])}
+    return canonical_fingerprint(boundary)
+
+
 def command_feature_review_start(feature: str) -> None:
     state = load(feature)
     dispatch = state.get("dispatch")
@@ -1374,6 +1492,7 @@ def command_feature_review_start(feature: str) -> None:
     state["featureReview"] = {
         "planId": dispatch["planId"], "agent": reviewer["agent"], "model": reviewer["model"],
         "round": round_number, "status": "reviewing", "findings": [], "startedAt": now(), "at": None,
+        "boundaryFingerprint": feature_review_boundary(state),
     }
     if state.get("phase") != "reviewing":
         # Feature rounds are bounded by featureReview.round per plan, not by
@@ -1392,6 +1511,8 @@ def command_feature_review_result(feature: str, result: str, findings: list[dict
     review = state.get("featureReview")
     if not isinstance(review, dict) or review.get("status") != "reviewing":
         fail("review-result FEATURE requires review-start FEATURE first")
+    if result == "PASS" and review.get("boundaryFingerprint") != feature_review_boundary(state):
+        fail("feature review PASS requires current task/source boundary; restart review")
     review.update({"status": result, "findings": findings, "at": now()})
     state["gates"]["reviewer"] = {
         "result": "PASS" if result == "PASS" else "FAIL",
@@ -1420,6 +1541,8 @@ def command_review_start(feature: str, task_id: str) -> None:
         fail("review requires VERIFIED developer closure")
     if source_fingerprint(list(closure.get("scope", []))) != closure.get("sourceFingerprint"):
         fail("review requires developer closure for current source")
+    if closure.get("manifestFingerprint") and source_fingerprint([".agent-framework.toml"]) != closure["manifestFingerprint"]:
+        fail("review requires developer closure for current gate configuration")
     limit = state.get("executionPolicy", {}).get("maxReviewIterations", 2)
     if not isinstance(limit, int) or task.get("reviewIteration", 0) >= limit:
         block_for_convergence(state, task_id, "review_budget", detail="review budget exhausted before another review")
@@ -1459,8 +1582,15 @@ def command_review_result(feature: str, task_id: str, result: str, details: list
     if task.get("status") != "reviewing":
         fail("review-result requires task in reviewing status")
     convergence = convergence_record(task)
-    convergence["reviewFindings"] = findings
     closure = convergence.get("developerClosure", {})
+    if result == "PASS" and (
+        not isinstance(closure, dict) or closure.get("status") != "VERIFIED"
+        or source_fingerprint(normalized_scope(closure.get("scope", []))) != closure.get("sourceFingerprint")
+    ):
+        fail("review PASS requires developer closure for current source")
+    if result == "PASS" and closure.get("manifestFingerprint") and source_fingerprint([".agent-framework.toml"]) != closure["manifestFingerprint"]:
+        fail("review PASS requires current gate configuration")
+    convergence["reviewFindings"] = findings
     state.setdefault("gates", {})["reviewer"] = {
         "result": "PASS" if result == "PASS" else "FAIL",
         "at": now(),
@@ -1470,6 +1600,7 @@ def command_review_result(feature: str, task_id: str, result: str, details: list
         "role": "reviewer",
         "sourceFingerprint": closure.get("sourceFingerprint"),
     }
+    state["gates"][f"reviewer-{task_id}"] = dict(state["gates"]["reviewer"])
     if result == "PASS":
         task["status"] = "passed"
         state["phase"] = "ready"
@@ -1608,6 +1739,26 @@ def main() -> None:
         command_validate(args[0])
     elif command == "close" and len(args) == 1:
         command_close(args[0])
+    elif command == "spec-validate" and len(args) == 1:
+        import spec_contract
+        errors = spec_contract.validate_artifacts(feature_dir(args[0]))
+        if errors:
+            fail("\n".join(errors))
+        print("TLC artifacts valid")
+    elif command in {"gate-run", "checkpoint", "recover", "task-checkpoint"}:
+        import execution
+        if command in {"gate-run", "task-checkpoint"} and len(args) == 3:
+            runner = execution.run_gate if command == "gate-run" else execution.run_task_checkpoint
+            value = runner(repository_root(), *args)
+            print(json.dumps(value, indent=2))
+            if value["result"] != "PASS":
+                raise SystemExit(1)
+        elif command == "checkpoint" and len(args) >= 3:
+            print(json.dumps(execution.checkpoint(repository_root(), args[0], args[1], args[2:], []), indent=2))
+        elif command == "recover" and len(args) == 1:
+            print(json.dumps(execution.recover(repository_root(), args[0]), indent=2))
+        else:
+            fail(f"invalid arguments for {command}")
     else:
         fail(f"invalid arguments for command {command!r}\n{__doc__}")
 

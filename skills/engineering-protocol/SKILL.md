@@ -5,10 +5,16 @@ description: Shared, project-agnostic engineering orchestration for Codex and Op
 
 # Engineering protocol
 
+Approved task implementation authorizes local atomic commits only after gates,
+independent review, required QA and `passed`. Read `../../core/commits.md` before
+committing. Use an isolated task/delivery branch, stage only owned paths, include
+task status, and never commit in the primary/protected branch. Remote actions
+still require explicit approval; read-only roles never commit.
+
 Load only documents needed. Canonical policy lives in `../../core/`; do not copy or override it here.
 
 1. Read project AGENTS.md and `.agent-framework.toml`.
-2. Read relevant core policy: principles and communication always; exploration for discovery; orchestration for delegation; verification for review/gates; memory for substantial/resumed work; handoff for transfer; Caveman for communication.
+2. Read relevant core policy: principles and communication always; spec-contract before any feature/fix that writes code; exploration for discovery; orchestration for delegation; verification for review/gates; memory for substantial/resumed work; handoff for transfer; Caveman for communication.
 3. Read selected profile and project rules. Project rules choose commands, architecture, domain behavior, release policy.
 4. Load `../../agents/` role guidance only for dispatched role.
 5. Use `../../state/routing.py validate` before formal dispatch and `sync` to project task readiness/evidence. Resolver output is classification/discovery, not activity approval or a dispatch contract. Present an `agent-kit` ModelProposal, obtain approval and execute its DispatchPlan; record it with `state.py dispatch <feature> <plan-id>` so compaction/resume keeps the approved models; whole-diff reviews use `review-start/review-result <feature> FEATURE`. Omit `--provider` unless the user names one. Reviewer resolution requires `--developer-model` and returns REVIEW_PAIR_REQUIRED rather than a same-model or weaker Reviewer. Quota/rate-limit/unavailability advances only through its approved fallbacks. Explicit `auto` stays inside authorized providers; a named provider is strict. If native cancellation is unavailable, block dependent dispatch and request UI cancel. Sync/catalog refresh is separate installation maintenance, never a failover mutation of loaded configuration. Do not lower gates, capability or provider constraints to force a route.

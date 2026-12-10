@@ -549,6 +549,8 @@ def activity_inputs(root: Path, tasks_path: Path | None, catalog_lock: dict[str,
         "state": file_hash(state_path) if state_path else None,
         "catalog": catalog_lock.get("fingerprint"),
         "configuration": canonical_hash({
+            "artifacts": {name: file_hash(tasks_path.with_name(name)) if tasks_path else None
+                          for name in ("spec.md", "design.md", "context.md")},
             "manifest": file_hash(root / ".agent-framework.toml"),
             "opencode": [file_hash(root / name) for name in ("opencode.json", "opencode.jsonc")],
             "rules": file_hash(root / "AGENTS.md"),
@@ -606,8 +608,67 @@ def standalone_review_strength(value: dict[str, Any], pairs: dict[str, Any]) -> 
     return (int(value["model"] in targets), explicit_review_level(value))
 
 
-def generic_route(target: str) -> dict[str, Any]:
+# Workflows that write production code. `review` stays usable on any diff.
+SPEC_GATED_WORKFLOWS = frozenset({"feature", "continue"})
+TASKS_REQUIRED_HINT = (
+    "write spec.md/tasks.md under .specs/features/<feature>/ (tlc-spec-driven Specify -> Tasks, "
+    "tasks as '### T<n>:' with **Complexity**/**Risk**), then run state.py new <feature> and "
+    "routing.py validate/sync <feature>"
+)
+
+
+def require_spec_tasks(root: Path, workflow: str, target: str, tasks_path: Path | None,
+                       task_id: str | None, feature: str, trivial: bool) -> None:
+    """Block code-writing proposals that skip the spec/tasks/state contract.
+
+    Only an explicitly declared trivial change (`--trivial`, no feature folder)
+    may run without tasks. The text of the request never grants the exemption.
+    Anything else needs parseable T<n> tasks synchronized into state, so every
+    task gets Developer Closure, gates and its Reviewer.
+    """
+    if workflow not in SPEC_GATED_WORKFLOWS:
+        return
+    if trivial:
+        if tasks_path is not None or (root / ".specs" / "features" / feature).is_dir():
+            raise ValueError("TRIVIAL_NOT_ALLOWED: --trivial applies only to a change with no feature folder or tracked task")
+        return
+    if tasks_path is None:
+        raise ValueError(f"TASKS_REQUIRED: {target!r} has no tasks.md; {TASKS_REQUIRED_HINT}")
+    if task_id is None:
+        raise ValueError(
+            f"TASKS_REQUIRED: {tasks_path.relative_to(root)} has no '### T<n>:' tasks the framework can track; {TASKS_REQUIRED_HINT}"
+        )
+    state_path = tasks_path.with_name("state.json")
+    if not state_path.is_file():
+        raise ValueError(f"TASKS_NOT_SYNCED: {feature} has no state.json; run state.py new {feature} and routing.py sync {feature}")
+    tasks, _execution = routing.parse_tasks(tasks_path)
+    state_tasks = read_json(state_path, "adjacent feature state").get("tasks", {})
+    missing = sorted(set(tasks) - set(state_tasks if isinstance(state_tasks, dict) else {}))
+    if missing:
+        raise ValueError(f"TASKS_NOT_SYNCED: {', '.join(missing)} not in {feature} state; run routing.py sync {feature}")
+    # Legacy routing-only consumers remain readable; a TLC spec opts into its full contract.
+    if tasks_path.with_name("spec.md").is_file():
+        try:
+            from . import spec_contract
+        except ImportError:
+            import spec_contract
+        errors = spec_contract.validate_artifacts(tasks_path.parent)
+        if errors:
+            raise ValueError("SPEC_CONTRACT_INVALID: " + "\n".join(errors))
+
+
+def generic_route(target: str, trivial: bool = False) -> dict[str, Any]:
     policy = routing.load_policy()
+    if trivial:
+        # Declared by the operator, so the request text is not classified.
+        task = routing.TaskDefinition(
+            task_id="T000", title=target, dependencies=(), complexity="LOW", risk="LOW",
+            domains=("unknown",), capabilities=("coding",), parallelizable=False,
+            conflicts=("unknown-boundary",), verification=(), gates=(),
+            classification_source="declared", classification_confidence="HIGH",
+            classification_reasons=("explicit --trivial",),
+        )
+        return routing.route_task(task, policy["defaults"]["executionPolicy"], policy)
     complexity, risk, source, confidence, reasons = routing.infer_classification(target, target, {}, policy["defaults"])
     task = routing.TaskDefinition(
         task_id="T000", title=target, dependencies=(), complexity=complexity, risk=risk,
@@ -626,6 +687,7 @@ def create_proposal(
     target: str,
     provider: str | None,
     requested_harness: str | None,
+    trivial: bool = False,
 ) -> dict[str, Any]:
     harness = select_harness(manifest, requested_harness)
     effective_provider, scope = resolve_provider_scope(manifest, provider)
@@ -685,7 +747,7 @@ def create_proposal(
         if not closure and not convergence.get("reviewFindings") and (first_gate := first_gate_context(selected_task)):
             capsule["firstGate"] = first_gate
     else:
-        route = generic_route(target)
+        route = generic_route(target, trivial)
         capsule = {
             "objective": target,
             "acceptanceCriteria": [],
@@ -696,6 +758,7 @@ def create_proposal(
             "gates": route.get("verify", []),
             "developerClosure": None,
         }
+    require_spec_tasks(root, workflow, target, tasks_path, task_id, feature, trivial)
     if route.get("classification", {}).get("confidence") == "LOW":
         raise ValueError("CLASSIFICATION_REQUIRED: deterministic inference confidence is low; declare task Complexity and Risk")
     # Invalid enabled decision configuration is a proposal error, not a
@@ -843,10 +906,7 @@ def bounded_context_capsule(capsule: dict[str, Any], role: str) -> dict[str, Any
     failures = compact.get("knownFailures")
     if isinstance(failures, list):
         compact["knownFailures"] = [compress_tool_output(str(value), limit=600) for value in failures[:3]]
-    for key in ("acceptanceCriteria", "decisions", "paths", "dependencies", "gates"):
-        value = compact.get(key)
-        if isinstance(value, list):
-            compact[key] = value[:12]
+    # Requirements, decisions and ownership cannot be silently truncated to fit a budget.
     return compact
 
 
@@ -959,7 +1019,6 @@ def reduce_context_capsule(capsule: dict[str, Any]) -> dict[str, Any]:
     """Keep the task boundary when a provider rejects the normal context size."""
     compact = dict(capsule)
     compact.pop("partialChanges", None)
-    compact.pop("decisions", None)
     compact["contextReduced"] = True
     return compact
 
@@ -1492,8 +1551,10 @@ def usage_report(root: Path) -> dict[str, Any]:
                 continue
             seen.add(key)
             model = str(event.get("model") or "unknown")
-            total = totals.setdefault(model, {"runs": 0, "inputTokens": 0, "outputTokens": 0, "cacheTokens": 0, "costMicrounits": 0, "costSamples": 0})
+            total = totals.setdefault(model, {"runs": 0, "inputTokens": 0, "outputTokens": 0, "cacheTokens": 0, "costMicrounits": 0, "costSamples": 0, "tokenSamples": 0})
             total["runs"] += 1
+            if all(isinstance(event.get(field), int) and not isinstance(event[field], bool) for field in ("inputTokens", "outputTokens")):
+                total["tokenSamples"] += 1
             for field in ("inputTokens", "outputTokens", "cacheTokens"):
                 if isinstance(event.get(field), int):
                     total[field] += event[field]
@@ -1509,4 +1570,5 @@ def usage_report(root: Path) -> dict[str, Any]:
                 if isinstance(event.get("escalationCount"), int):
                     grouped["escalations"] += event["escalationCount"]
     return {"schemaVersion": 1, "models": totals, "roles": roles, "providers": providers,
+            "tokensUnknown": any(value["tokenSamples"] < value["runs"] for value in totals.values()),
             "costUnknown": any(value["costSamples"] < value["runs"] for value in totals.values())}

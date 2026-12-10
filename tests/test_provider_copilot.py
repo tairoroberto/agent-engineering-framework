@@ -76,6 +76,9 @@ class CopilotProviderTest(unittest.TestCase):
             f"### {task}: update checkout copy\n**Complexity**: MEDIUM\n**Risk**: MEDIUM\n",
             encoding="utf-8",
         )
+        if not (feature / "state.json").is_file():
+            subprocess.run(["python3", str(FRAMEWORK / "state" / "state.py"), "new", "checkout"], cwd=root, check=True, capture_output=True)
+        subprocess.run(["python3", str(FRAMEWORK / "state" / "routing.py"), "sync", "checkout"], cwd=root, check=True, capture_output=True)
 
     # CLI
 

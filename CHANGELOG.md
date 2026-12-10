@@ -11,7 +11,11 @@
 - Sync orders reviewClasses only by explicit reviewCapability metadata and drops Reviewers the project declares `low` (unless the class would be empty).
 - Orchestrator adapter and protocol: omit `--provider` unless the user names one, treat resolver output as discovery only, and persist the approved plan across compaction.
 - State: `state.py dispatch <feature> <plan-id>` records the approved DispatchPlan (plan/proposal ids, contract hash, role agent/model/provider/fallbacks, bounded history) after verifying its contract hash; `review-start/review-result <feature> FEATURE` record a whole-feature review in `featureReview` with per-plan round limits and the `reviewer` gate.
+- Spec-first execution: `agent-kit feature|continue` refuses proposals with `TASKS_REQUIRED` unless the operator passes `--trivial` for an untracked LOW/LOW change, or the target has `### T<n>:` tasks (request text never grants the exemption; `--trivial` is refused when a feature folder exists), and with `TASKS_NOT_SYNCED` until those tasks are in state. `review` is unaffected. New `core/spec-contract.md` defines tlc-spec-driven vs framework ownership, proportional fix sizing and the task format; the feature workflow runs Specify/Tasks into `.specs/features/<feature>/` and stops for approval before dispatch.
+- `state.py close` also requires a recorded review round per task that needs a Reviewer (a PASS feature review counts for every task), and focused/required tests in the Developer Closure of HIGH/CRITICAL tasks.
+- `routing.py sync` removes tasks deleted from `tasks.md` (refusing tasks still in progress) instead of failing validation.
 - Breaking for direct resolver use: installed Orchestrator guidance from older syncs calls `resolve-class ... reviewClasses` without `--developer-model`, which now exits with `REVIEW_PAIR_REQUIRED`; only placeholder-free `[model_metadata]` (project overrides) counts as explicit reviewCapability.
+- Consumers: in-flight features whose tasks are not `### T<n>:` (or not synced) now need `tasks.md` migrated to the task contract plus `routing.py sync` before `feature`/`continue` proposals; whole-diff `review` keeps working.
 - Consumers: run `agent-kit sync`, then declare `[review_pairs]` or `reviewCapability` metadata for project models; approve a new proposal afterwards.
 
 ## 1.9.0

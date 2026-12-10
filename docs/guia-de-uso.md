@@ -202,7 +202,24 @@ No Codex:
 ```
 
 Nos demais harnesses, invoque o prompt/comando `feature` instalado no projeto.
-O fluxo cria a proposta de execução antes de despachar agentes.
+Cole junto o levantamento (PBI, contratos, regras, dúvidas). Não é preciso
+pedir `tlc-spec-driven` nem indicar pasta: o fluxo é spec-first por padrão.
+
+1. **Specify/Design/Tasks** (`tlc-spec-driven`): o Orchestrator lê o código,
+   pergunta só o que é decisão sua e grava `spec.md`, `design.md` (quando
+   necessário) e `tasks.md` em `.specs/features/<feature>/`.
+2. **Aprovação**: ele para e mostra os artefatos. Responda ou ajuste.
+3. **State**: `state.py new`, `routing.py validate` e `routing.py sync` criam as
+   tasks `T1..Tn` no estado.
+4. **Proposta de modelos**: `agent-kit feature <feature> --propose`; aprove e
+   ele grava o plano com `state.py dispatch`.
+5. **Execução**: cada task passa por Developer, gates, fechamento e Reviewer.
+
+O `agent-kit` recusa a proposta com `TASKS_REQUIRED` ou `TASKS_NOT_SYNCED` se
+as etapas 1-3 forem puladas. Só uma mudança declarada LOW/LOW pelo operador com
+`--trivial` (sem pasta de feature) roda direto; o texto do pedido nunca concede essa exceção. Um bug fix usa spec curta
+(defeito, comportamento esperado, cenário de regressão). Formato das tasks e
+divisão de responsabilidades: [`core/spec-contract.md`](../core/spec-contract.md).
 
 ## 4. Projeto existente: diagnóstico e `sync`
 

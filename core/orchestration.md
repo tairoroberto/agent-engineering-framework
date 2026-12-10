@@ -19,6 +19,11 @@ closure compact: changed behavior, relevant evidence and actual blockers only.
 
 Dispatch includes goal, bounded ownership, dependencies, expected evidence, verification gate, write/commit authority. Orchestrator alone reconciles shared task state and integrates results. Subagents never redefine scope.
 
+Approved implementation includes conditional local task-commit authority under
+`core/commits.md`: current gates + independent review + `passed`, then one atomic
+commit in an isolated task/delivery branch. Primary/protected branches and remote
+actions are not authorized. Never absorb mixed-owner work into a checkpoint.
+
 Classify complexity (LOW/MEDIUM/HIGH) separately from risk (LOW/MEDIUM/HIGH/CRITICAL). Capability/risk floors can raise model or verification depth; budget mode cannot lower them. Parallel work requires passed dependencies, explicit parallel intent, disjoint write/conflict boundaries, and capacity. Missing evidence or uncertain conflict means sequential.
 
 Convergence is semantic, not a turn/`steps` cap. The state execution policy

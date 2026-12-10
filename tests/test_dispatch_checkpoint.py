@@ -26,7 +26,7 @@ class DispatchCheckpointTests(unittest.TestCase):
         completed = subprocess.CompletedProcess([], 0, json.dumps({'effectiveModel': model}), '')
         with patch.object(activity, 'execution_command', return_value=['/fake/opencode', 'payload']), patch.object(
             activity, 'current_context_capsule', return_value={}
-        ), patch.object(activity.subprocess, 'run', return_value=completed), patch.object(
+        ), patch.object(activity.child_process, 'supervise', return_value=completed), patch.object(
             activity, 'run_dispatch_checkpoint', return_value=checkpoint
         ) as gate:
             with patch.dict(os.environ, {'AGENT_FRAMEWORK_CONSUMER_ROOT': str(self.root)}):
@@ -92,7 +92,7 @@ class DispatchCheckpointTests(unittest.TestCase):
             return subprocess.CompletedProcess([], 0, json.dumps({'effectiveModel': model}), '')
         with patch.object(activity, 'execution_command', return_value=['/fake/opencode', 'payload']), patch.object(
             activity, 'current_context_capsule', return_value={}
-        ), patch.object(activity.subprocess, 'run', side_effect=mutate), patch.object(activity, 'run_dispatch_checkpoint') as gate:
+        ), patch.object(activity.child_process, 'supervise', side_effect=mutate), patch.object(activity, 'run_dispatch_checkpoint') as gate:
             with self.assertRaisesRegex(ValueError, 'PLAN_STALE'):
                 activity.run_dispatch(self.root, plan['planId'], 'developer')
         gate.assert_not_called()

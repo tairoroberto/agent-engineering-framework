@@ -178,7 +178,7 @@ class RuntimePreflightTest(unittest.TestCase):
                 activity, "next_fallback",
                 return_value={"kind": "ApprovedFallback", "model": "second", "provider": "openai",
                               "agent": "developer-low", "harness": "missing"},
-            ), patch.object(activity.subprocess, "run", return_value=completed) as launch:
+            ), patch.object(activity.child_process, "supervise", return_value=completed) as launch:
                 result = activity.run_dispatch(root, "plan", "developer")
 
         self.assertEqual("PREFLIGHT_BLOCKED", result["kind"])
@@ -201,7 +201,7 @@ class RuntimePreflightTest(unittest.TestCase):
             ), patch.object(activity.shutil, "which", return_value="/bin/opencode"), patch.object(
                 activity.opencode_compat, "installed_major", return_value=2
             ), patch.object(activity, "record_receipt", return_value={"receipt": "ok"}), patch.object(
-                activity.subprocess, "run", return_value=completed
+                activity.child_process, "supervise", return_value=completed
             ) as launch:
                 result = activity.run_dispatch(root, "plan", "developer")
 

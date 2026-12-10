@@ -590,6 +590,7 @@ def harness_templates(
         orchestrator_model = None
     if harness == "opencode":
         templates = {
+            "plugins/framework-reliability.js": (FRAMEWORK / "adapters/opencode/reliability-plugin.js").read_text(encoding="utf-8"),
             "opencode.json": json.dumps({"$schema": "https://opencode.ai/config.json", "default_agent": "orchestrator", "skills": {"paths": ["~/.agents/skills/tlc-spec-driven", "~/.agents/skills/caveman", ".agent-managed/agent-engineering-framework/skills"]}}, indent=2) + "\n",
             "gates.md": "# OpenCode gates adapter\n\nCanonical commands and policy: project rules, selected profile, and `docs/engineering-gates.md` when present. Do not define project commands here.\n",
             "routing.json": json.dumps({"schemaVersion": 1, "modelClasses": {"cost-efficient-coding": {"candidates": [{"agent": "developer-low", "model": "opencode/mimo-v2.5-free", "provider": "opencode"}, {"agent": "developer", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "developer-low-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "balanced-coding": {"candidates": [{"agent": "developer", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "strong-coding": {"candidates": [{"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-high-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}, "strongest-appropriate": {"candidates": [{"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical-openai", "model": "openai/gpt-6-astra", "provider": "openai"}]}}, "reviewClasses": {"independent-reviewer": {"candidates": [{"agent": "reviewer", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "reviewer-openai", "model": "openai/gpt-5.6-terra", "provider": "openai"}]}, "specialist-review": {"candidates": [{"agent": "reviewer-specialist", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "reviewer-specialist-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}}, "qaClasses": {"qa-basic": {"candidates": [{"agent": "qa-basic", "model": "opencode/mimo-v2.5-free", "provider": "opencode"}, {"agent": "qa-basic-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "qa-targeted": {"candidates": [{"agent": "qa-targeted", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "qa-targeted-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "qa-adversarial": {"candidates": [{"agent": "qa-adversarial", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "qa-adversarial-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]} }}, indent=2) + "\n",
@@ -3006,6 +3007,9 @@ def command_dispatch(args: argparse.Namespace) -> None:
     try:
         if args.dispatch_command == "observe-opencode":
             value = opencode_observation.observe_export(activity_runtime.read_json(Path(args.export), "OpenCode session export"))
+        elif args.dispatch_command == "parallel":
+            from state import parallel
+            value = parallel.run_batch(json.loads(Path(args.jobs).read_text()))
         elif args.dispatch_command == "run":
             value = activity_runtime.run_dispatch(root, args.plan, args.role, dry_run=args.dry_run, timeout=args.timeout)
         elif args.dispatch_command == "next-fallback":
@@ -3021,7 +3025,7 @@ def command_dispatch(args: argparse.Namespace) -> None:
             )
     except ValueError as error:
         fail(str(error))
-    if args.dispatch_command == "observe-opencode" or args.json:
+    if args.dispatch_command in {"observe-opencode", "parallel"} or args.json:
         print(json.dumps(value, indent=2, sort_keys=True))
     elif args.dispatch_command == "next-fallback":
         if value["kind"] == "ApprovedFallback":
@@ -3235,6 +3239,9 @@ def main() -> None:
     dispatch_run.add_argument("--dry-run", action="store_true", help="render a guaranteed fresh-session launch without executing it")
     dispatch_run.add_argument("--timeout", type=int, default=600)
     dispatch_run.add_argument("--json", action="store_true")
+    dispatch_parallel = dispatch_sub.add_parser("parallel", help="run at most two approved Developer plans in leased worktrees")
+    dispatch_parallel.add_argument("--jobs", required=True, help="JSON job-list path with root, plan, owner and run")
+    dispatch_parallel.add_argument("--json", action="store_true")
     dispatch_observe = dispatch_sub.add_parser("observe-opencode", help="summarize a local OpenCode session export without retaining payloads")
     dispatch_observe.add_argument("export")
     dispatch.set_defaults(func=command_dispatch)

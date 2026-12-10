@@ -23,10 +23,11 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import catalog, routing, environment, opencode_compat, opencode_observation
+    from . import catalog, routing, environment, opencode_compat, opencode_observation, child_process
     from .environment import EnvironmentContext, preflight_task
     from .model_router import ModelRouter, NoCapableModel, ROLE_BUDGETS, CAPABILITY_LEVELS, compress_tool_output, review_pair, explicit_review_level
 except ImportError:
+    import child_process
     import environment
     import opencode_compat
     import opencode_observation
@@ -955,6 +956,11 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
         findings = convergence.get("reviewFindings", []) if isinstance(convergence, dict) else []
         if role == "developer" and isinstance(findings, list):
             capsule["reviewFindings"] = findings[:12]
+        failures = [receipt for receipt in state.get("gates", {}).values()
+                    if isinstance(receipt, dict) and receipt.get("task") == task_id and receipt.get("result") == "FAIL"]
+        if role == "developer" and failures:
+            latest = max(failures, key=lambda receipt: str(receipt.get("at", "")))
+            capsule["knownFailures"] = [{key: latest.get(key) for key in ("kind", "command", "evidence", "sourceFingerprint")}]
         if role == "developer" and not closure and not findings and (first_gate := first_gate_context(task)):
             capsule["firstGate"] = first_gate
         handoff = state.get("handoff") if isinstance(state.get("handoff"), dict) else {}
@@ -1306,7 +1312,39 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
             raise ValueError("DISPATCH_BUSY: another CLI child is active in this consumer; confirm cancellation before retrying") from error
         if timeout <= 0:
             raise ValueError("dispatch timeout must be positive")
-        return _run_dispatch(root, plan_id, role, timeout=timeout)
+        quality = load_project_manifest(root).get("quality", {}) if (root / ".agent-framework.toml").is_file() else {}
+        auto = quality.get("autocorrect", {}) if isinstance(quality, dict) else {}
+        enabled = isinstance(auto, dict) and auto.get("enabled") is True and role == "developer"
+        limit = auto.get("max_attempts", 3) if isinstance(auto, dict) else 3
+        if enabled and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 3
+                        or not quality.get("dispatch_checkpoint")):
+            raise ValueError("AUTOCORRECTION_INVALID: checkpoint and limit 1..3 required")
+        if enabled:
+            try:
+                from . import automation
+            except ImportError:
+                import automation
+            plan = load_plan(root, plan_id, allow_state_change=True)
+            if not automation.eligibility(root, str(plan.get("feature")), str(plan.get("task")), limit):
+                return {"kind": "AutocorrectionBlocked", "result": "BLOCKED", "reason": "FIX_BUDGET_OR_TASK_STATE"}
+            marker = root / RUNTIME / "automatic-launches" / f"{plan_id}-developer.json"
+            if marker.exists():
+                return {"kind": "AutocorrectionBlocked", "result": "BLOCKED", "reason": "PRIOR_LAUNCH_REQUIRES_RECONCILIATION"}
+            safe_write_json(marker, {"planId": plan_id, "status": "started", "at": now()})
+        result = _run_dispatch(root, plan_id, role, timeout=timeout)
+        while enabled and result.get("kind") == "TaskCheckpointFailed" and result.get("result") == "FAIL":
+            try:
+                from . import automation
+            except ImportError:
+                import automation
+            plan = load_plan(root, plan_id, allow_state_change=True)
+            reservation = automation.reserve(root, str(plan.get("feature")), str(plan.get("task")), plan_id, limit)
+            if reservation.get("result") != "RESERVED":
+                result.update({"result": "BLOCKED", "autocorrection": reservation})
+                return result
+            result = _run_dispatch(root, plan_id, role, timeout=timeout)
+            result["automaticFixAttempt"] = reservation["attempt"]
+        return result
 
 
 def run_dispatch_checkpoint(root: Path, plan: dict[str, Any], name: str) -> dict[str, Any]:
@@ -1387,7 +1425,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         command = execution_command(root, route, capsule)
         launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
         try:
-            completed = subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=timeout, check=False)
+            completed = child_process.supervise(command, root, timeout)
             output = (completed.stdout + "\n" + completed.stderr).strip()
         except subprocess.TimeoutExpired:
             output = "execution timeout"

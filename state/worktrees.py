@@ -112,6 +112,12 @@ def release(root: Path, feature: str, task: str, *, owner: str, run_id: str) -> 
         if value.get("owner") != owner or value.get("run") != run_id:
             raise ValueError("IDENTITY_MISMATCH: release requires matching lease")
         path = Path(value["path"])
+        guard_path = _common / f"agent-execution-{feature}-{task}.lock"
+        with guard_path.open("a+") as guard:
+            try:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError("WORKTREE_EXECUTING: cannot release live worker") from error
         if not path.is_dir():
             raise ValueError("WORKTREE_MISSING: recover explicitly before releasing")
         if (git(path, "rev-parse", "--show-toplevel") != str(path.resolve())
@@ -126,6 +132,26 @@ def release(root: Path, feature: str, task: str, *, owner: str, run_id: str) -> 
         git(root, "worktree", "remove", str(path))
         del records[key]
         persist()
+
+
+@contextmanager
+def execution_lease(root: Path, feature: str, task: str, owner: str, run_id: str):
+    with registry(root) as (common, records, _persist):
+        value = records.get(key_for(feature, task))
+        if (not value or value["owner"] != owner or value["run"] != run_id
+                or Path(value["path"]).resolve() != root.resolve()
+                or git(root, "branch", "--show-current") != value["branch"]):
+            raise ValueError("WORKTREE_LEASE_MISMATCH")
+        guard = (common / f"agent-execution-{feature}-{task}.lock").open("a+")
+        try:
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            guard.close()
+            raise ValueError("WORKTREE_EXECUTING")
+    try:
+        yield
+    finally:
+        guard.close()
 
 
 def main():

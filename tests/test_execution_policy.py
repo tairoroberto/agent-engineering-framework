@@ -198,7 +198,7 @@ class ExecutionPolicyTests(unittest.TestCase):
     def test_ac5_missing_effective_model_is_unverified(self):
         plan = self.plan()
         completed = type('Completed', (), {'stdout': '{}', 'stderr': '', 'returncode': 0})()
-        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', return_value=completed):
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.child_process, 'supervise', return_value=completed):
             result = activity.run_dispatch(self.root, plan['planId'], 'developer')
         self.assertIsNone(result['effectiveModel'])
         self.assertEqual('unverified', result['receipt']['modelVerification'])
@@ -206,7 +206,7 @@ class ExecutionPolicyTests(unittest.TestCase):
     def test_ac4_failed_routes_exhaust_in_one_run(self):
         plan = self.plan()
         completed = type('Completed', (), {'stdout': 'Free usage exceeded, wait 2 minutes', 'stderr': '', 'returncode': 1})()
-        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', return_value=completed):
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.child_process, 'supervise', return_value=completed):
             result = activity.run_dispatch(self.root, plan['planId'], 'developer')
         self.assertEqual('WaitingForCapacity', result['kind'])
         self.assertEqual(2, len(result['attempts']))
@@ -266,7 +266,7 @@ class ExecutionPolicyTests(unittest.TestCase):
         plan = self.plan()
         failed = type('Completed', (), {'stdout': 'insufficient credits', 'stderr': '', 'returncode': 1})()
         passed = type('Completed', (), {'stdout': '{}', 'stderr': '', 'returncode': 0})()
-        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.subprocess, 'run', side_effect=[failed, passed]):
+        with patch.object(activity.shutil, 'which', return_value='/fake/opencode'), patch.object(activity.opencode_compat, 'installed_major', return_value=1), patch.object(activity, 'current_context_capsule', return_value={}), patch.object(activity.child_process, 'supervise', side_effect=[failed, passed]):
             result = activity.run_dispatch(self.root, plan['planId'], 'developer')
         self.assertEqual(['one/dev', 'two/dev'], [value['model'] for value in result['attempts']])
         self.assertEqual('DispatchCompleted', result['kind'])

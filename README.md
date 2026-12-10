@@ -173,6 +173,10 @@ capability.
 
 ## Execution convergence
 
+Opt-in [execution automation](docs/execution-automation.md) adds persistent
+bounded corrections, explicit two-worktree batch dispatch and native V1
+pre-compaction checkpoints. It never approves its own work or merges branches.
+
 Approved implementation permits one local atomic commit per `passed` task after
 required gates and independent review, only in an isolated task/delivery branch.
 Push, PR, merge and deploy remain separately authorized. Existing mixed-owner

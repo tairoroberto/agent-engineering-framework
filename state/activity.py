@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import uuid
 try:
     import tomllib
@@ -1308,12 +1309,48 @@ def run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, 
         return _run_dispatch(root, plan_id, role, timeout=timeout)
 
 
+def run_dispatch_checkpoint(root: Path, plan: dict[str, Any], name: str) -> dict[str, Any]:
+    """Use the owning repository's CLI boundary; never mutate process-wide cwd."""
+    feature, task = plan.get("feature"), plan.get("task")
+    if not isinstance(feature, str) or not SAFE_ID.fullmatch(feature) or not routing.WORK_ITEM_RE.fullmatch(str(task)):
+        return {"result": "BLOCKED", "reason": "CHECKPOINT_TASK_REQUIRED"}
+    try:
+        completed = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("state.py")), "task-checkpoint", feature, task, name],
+            # Each gate owns its bounded timeout and process-group cleanup.
+            cwd=root, text=True, capture_output=True, check=False,
+        )
+        output = completed.stdout.strip()
+        start = output.rfind("\n{")
+        value = json.loads(output[start + 1:] if start >= 0 else output)
+        if not isinstance(value, dict) or value.get("result") not in {"PASS", "FAIL", "EXTERNAL"}:
+            raise ValueError("invalid checkpoint result")
+        if completed.returncode and value["result"] == "PASS":
+            raise ValueError("invalid successful checkpoint")
+        return value
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"result": "BLOCKED", "reason": "CHECKPOINT_EXECUTION_BLOCKED"}
+
+
 def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, timeout: int = 600) -> dict[str, Any]:
     """Run a role in a new CLI process and advance only approved fallbacks."""
     plan = load_plan(root, plan_id, allow_state_change=True)
     contract = next((item for item in plan["roles"] if item["role"] == role), None)
     if contract is None:
         raise ValueError(f"role {role!r} is not approved by plan {plan_id}")
+    quality = load_project_manifest(root).get("quality", {}) if (root / ".agent-framework.toml").is_file() else {}
+    checkpoint_name = quality.get("dispatch_checkpoint") if isinstance(quality, dict) else None
+    checkpoints = quality.get("checkpoints", {}) if isinstance(quality, dict) else {}
+    definition = checkpoints.get(checkpoint_name) if isinstance(checkpoints, dict) and isinstance(checkpoint_name, str) else None
+    gate_names = definition.get("gates") if isinstance(definition, dict) else None
+    if checkpoint_name is not None and (
+        not isinstance(checkpoint_name, str) or not routing.state_tool.TASK_RE.fullmatch(checkpoint_name)
+        or not isinstance(gate_names, list) or not gate_names
+        or any(not isinstance(item, str) or not routing.state_tool.TASK_RE.fullmatch(item) for item in gate_names)
+        or len(set(gate_names)) != len(gate_names)
+        or not plan.get("task")
+    ):
+        raise ValueError("DISPATCH_CHECKPOINT_INVALID: configure a named checkpoint for a tracked task")
     circuit_path = root / CIRCUITS / f"{plan_id}.json"
     circuits = read_json(circuit_path, "circuit state") if circuit_path.is_file() else {}
     route = available_route(contract, [*circuits.get("failures", {}).get(role, []), *circuits.get("providerFailures", [])])
@@ -1375,9 +1412,14 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         effective_model = reported_effective_model(output)
         if effective_model and effective_model != route["model"]:
             return {"schemaVersion": 1, "kind": "MODEL_MISMATCH", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "requestedModel": route["model"], "effectiveModel": effective_model, "result": "FAIL"}
+        if role == "developer" and checkpoint_name:
+            load_plan(root, plan_id, allow_state_change=True)
+        task_checkpoint = run_dispatch_checkpoint(root, plan, checkpoint_name) if role == "developer" and checkpoint_name else None
+        checkpoint_passed = task_checkpoint is None or task_checkpoint.get("result") == "PASS"
+        dispatch_result = "DONE" if checkpoint_passed else "FAIL" if task_checkpoint.get("result") == "FAIL" else "BLOCKED"
         receipt = record_receipt(
-            root, plan_id, role, "DONE", effective_model or route["model"],
-            None, None, None, None, [], effective_harness=route["harness"],
+            root, plan_id, role, dispatch_result, effective_model or route["model"],
+            None, None, None, None, task_checkpoint.get("gateIds", []) if task_checkpoint else [], effective_harness=route["harness"],
             observation=observation,
             model_verified=effective_model is not None,
         )
@@ -1385,6 +1427,10 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if wait_path.exists():
             wait_path.unlink()
         result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model, "receipt": receipt, "result": "DONE"}
+        if task_checkpoint is not None:
+            result.update({"checkpoint": task_checkpoint, "result": dispatch_result,
+                           "kind": "DispatchCompleted" if checkpoint_passed else "TaskCheckpointFailed",
+                           "next": "independent-review" if checkpoint_passed else "reconcile-checkpoint"})
         if role == "developer" and (report := developer_report(reply)):
             result["developerReport"] = report
         return result

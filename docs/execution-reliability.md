@@ -61,6 +61,22 @@ file checks need explicit project commands and an appropriate isolated adapter.
 
 ## Checkpoints
 
+To run an explicit checkpoint after each successful Developer process, opt in:
+
+```toml
+[quality]
+dispatch_checkpoint = "ready"
+```
+
+The named `[quality.checkpoints.ready]` must exist with a non-empty unique gate
+list before dispatch. The existing approved plan binds this manifest. Dispatch
+rechecks that plan before gates, records gate IDs in its receipt and returns
+`TaskCheckpointFailed` with FAIL/BLOCKED when acceptance fails. A successful
+checkpoint leaves `independent-review` pending; it does not approve the task.
+Reviewer/QA and dry runs never execute this Developer checkpoint. Consumers
+without the setting retain their existing workflow. Each gate owns its bounded
+timeout and cleanup; there is no shorter outer timeout that can orphan it.
+
 An explicit sequence combines measured gates, Developer Closure and recoverable
 state without approving the task or dispatching a model:
 

@@ -59,6 +59,17 @@ Native hooks may invoke this command explicitly at checkpoints. No Git/OpenCode
 hook is installed automatically. Import sorting, formatting, secrets and forbidden
 file checks need explicit project commands and an appropriate isolated adapter.
 
+## Runtime Files and Git
+
+Operational artifacts under `.agent-managed/runtime/` stay local and are ignored
+by Git. This boundary covers proposals, receipts, observations, audits, locks and
+other generated execution data; it does not ignore managed source or configuration
+outside that directory. Retention is an operator concern: untracking a runtime
+path must use an index-only removal, preserving the file on disk and leaving
+history unchanged. The regression fixture uses `git check-ignore` for inclusion
+boundaries and `git ls-files` for a sanitized tracked-path inventory; it never
+prints runtime contents.
+
 ## Checkpoints
 
 To run an explicit checkpoint after each successful Developer process, opt in:

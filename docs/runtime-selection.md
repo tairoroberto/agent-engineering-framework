@@ -99,8 +99,12 @@ capacity and create/approve a new proposal.
 Native Task/subagent delegation does not expose the same per-call model
 contract as `opencode run --model`. Do not rewrite agent Markdown, plugins or
 routing during a running session to simulate hot reload. Config changes need
-a restart/new session. A native pending writer must be cancelled before a new
-writer starts; where cancellation is unavailable, stop and request UI cancel.
+a restart/new session. In OpenCode V1, restart the CLI/TUI session after
+managed adapter sync. In OpenCode V2, use the officially supported
+reload/restart operation for the installed client; if that client exposes no
+reload, start a new session. Filesystem replacement alone does not reload a
+running agent. A native pending writer must be cancelled before a new writer
+starts; where cancellation is unavailable, stop and request UI cancel.
 The CLI launcher waits for its direct child to exit; it does not manage detached
 processes spawned by tools. CLI dispatches are serialized by a POSIX consumer
 lock across plans; unsupported locking platforms fail closed. Do not dispatch

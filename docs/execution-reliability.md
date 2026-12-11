@@ -70,6 +70,31 @@ history unchanged. The regression fixture uses `git check-ignore` for inclusion
 boundaries and `git ls-files` for a sanitized tracked-path inventory; it never
 prints runtime contents.
 
+## Managed sync safety
+
+`agent-kit sync` stages framework assets before replacing the managed tree and
+records an inventory of the actual framework-owned files. Doctor and diff
+compare that inventory with the source, so metadata alone cannot hide a
+missing or modified critical module. Unowned extensions inside the managed
+tree and project files such as the manifest and `.ai-memory.toml` are
+preserved; an unknown extension colliding with a framework path fails closed.
+A legacy 1.9.0-era tree, whose metadata has no per-file inventory, is treated
+as a verified framework install only after a retained migration backup is
+written under `.agent-managed/backups/`; framework paths are then upgraded and
+any unknown project extension is still carried across unchanged.
+Python caches and generated runtime files are excluded from staging and
+extension copying. A sync whose managed content is already current is a
+no-op: it creates no replacement backup and does not rewrite adapters.
+Each consumer serializes `init` and `sync` with a POSIX lock on
+`.agent-managed/runtime/sync.lock`; contention fails closed instead of racing
+the shared backup and rollback state. The whole transaction snapshots every
+sync-owned path (agent file, OpenCode commands, harness adapters and ledger,
+manifest, catalog and `.ai-memory.toml`) before writing. If any later step
+fails, all of those paths are restored and the rollback is reported. If
+restoration also fails, the transaction snapshot is retained as an explicitly
+reported recovery backup. A retained recovery backup blocks later syncs until
+it is restored or removed, so a double fault can never be silently discarded.
+
 ## Checkpoints
 
 To run an explicit checkpoint after each successful Developer process, opt in:

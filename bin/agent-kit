@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -16,6 +17,11 @@ import re
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl
+except ModuleNotFoundError:  # pragma: no cover - non-POSIX platforms fail closed
+    fcntl = None
 
 try:
     import tomllib
@@ -50,6 +56,8 @@ WORKFLOWS = {
     "review": "Independently assess a change; review is distinct from verification.",
 }
 HARNESS_RECORD = Path(".agent-managed/harness-adapters.json")
+SYNC_LOCK = Path(".agent-managed/runtime/sync.lock")
+RECOVERY_BACKUP_GLOB = ".agent-engineering-framework.previous*"
 AI_MEMORY_FILE = Path(".ai-memory.toml")
 AI_MEMORY_REQUIRED = ("workspace", "project", "drop_subagent_captures")
 MANIFEST_PROVIDERS = ("openai", "opencode", "openrouter", "copilot", "claude", "jarvix-gateway")
@@ -914,7 +922,14 @@ def parse_flat_toml_text(text: str, label: str) -> dict:
         if raw_value in {"true", "false"}:
             value: object = raw_value == "true"
         elif re.fullmatch(r'"(?:[^"\\]|\\.)*"', raw_value):
-            value = raw_value[1:-1]
+            if key == "framework_inventory":
+                # Metadata writes this TOML string using json.dumps; decode that escaping.
+                try:
+                    value = json.loads(raw_value)
+                except json.JSONDecodeError as error:
+                    fail(f"invalid framework inventory string {label}:{number}: {error}")
+            else:
+                value = raw_value[1:-1]
         elif re.fullmatch(r"[+-]?\d+", raw_value):
             value = int(raw_value)
         elif re.fullmatch(r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)", raw_value):
@@ -1851,10 +1866,26 @@ def sync_codex_prompts() -> list[str]:
     return changed
 
 
+def retained_recovery_backups(parent: Path) -> list[Path]:
+    return sorted(parent.glob(RECOVERY_BACKUP_GLOB))
+
+
+def ensure_no_retained_recovery(parent: Path) -> None:
+    """A retained backup is the only copy after a double fault; never discard it."""
+    retained = retained_recovery_backups(parent)
+    if retained:
+        fail(
+            "UNRESOLVED_RECOVERY_BACKUP: "
+            + ", ".join(str(path) for path in retained)
+            + "; restore or remove the backup before syncing again"
+        )
+
+
 def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
     destination = root / MANAGED_REL
     parent = destination.parent
     parent.mkdir(parents=True, exist_ok=True)
+    ensure_no_retained_recovery(parent)
     with tempfile.TemporaryDirectory(dir=parent, prefix=".aef-sync-") as raw_temp:
         temp = Path(raw_temp) / "agent-engineering-framework"
         temp.mkdir()
@@ -1863,29 +1894,130 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
             target = temp / folder
             if folder == "profiles":
                 target.mkdir()
-                shutil.copy2(source / "generic.md", target / "generic.md")
-                shutil.copy2(source / f"{profile}.md", target / f"{profile}.md")
+                for name in ("generic.md", f"{profile}.md"):
+                    shutil.copy2(source / name, target / name)
             else:
-                shutil.copytree(source, target)
+                shutil.copytree(source, target, ignore=ignore_generated_runtime)
         (temp / "VERSION").write_text(VERSION + "\n", encoding="utf-8")
         digest = tree_digest(temp)
+        expected_inventory = tree_inventory(temp)
+        current_inventory = tree_inventory(destination) if destination.is_dir() else {}
+        current_metadata = (
+            load_toml(destination / "metadata.toml")
+            if (destination / "metadata.toml").is_file()
+            else {}
+        )
+        previous_inventory = metadata_inventory(current_metadata)
+        # A 1.9.0-era tree has framework metadata but no per-file inventory, so
+        # per-path ownership cannot be proven. Treat the tree as a verified
+        # legacy install and take a retained migration backup before replacing
+        # framework paths; project extensions are still carried untouched.
+        legacy_managed = (
+            bool(current_metadata)
+            and not previous_inventory
+            and isinstance(current_metadata.get("framework_version"), str)
+            and isinstance(current_metadata.get("content_sha256"), str)
+        )
+        for relative, current_digest in current_inventory.items():
+            expected_digest_for_path = expected_inventory.get(relative)
+            if (
+                expected_digest_for_path is not None
+                and current_digest != expected_digest_for_path
+                and relative not in previous_inventory
+                and not legacy_managed
+            ):
+                fail(
+                    f"refusing to overwrite unmanaged managed-tree extension: "
+                    f"{destination / relative}"
+                )
+        if legacy_managed and destination.is_dir():
+            legacy_version = re.sub(
+                r"[^A-Za-z0-9._-]+", "-",
+                str(current_metadata.get("framework_version") or "unknown"),
+            ).strip("-") or "unknown"
+            migration = root / ".agent-managed" / "backups" / f"legacy-{legacy_version}-migration"
+            if not migration.exists():
+                migration.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(destination, migration, symlinks=True)
+                print(
+                    f"LEGACY_MIGRATION_BACKUP: {migration.relative_to(root)}",
+                    file=sys.stderr,
+                )
+        # Files outside the framework asset set are project extensions. Carry
+        # them into the replacement tree instead of losing them on sync.
+        if destination.is_dir():
+            for source in destination.rglob("*"):
+                relative = source.relative_to(destination)
+                if is_generated_runtime(relative):
+                    continue
+                target = temp / relative
+                if target.exists() or target.is_symlink():
+                    continue
+                if source.is_dir() and not source.is_symlink():
+                    shutil.copytree(source, target, symlinks=True)
+                elif source.is_symlink():
+                    target.symlink_to(os.readlink(source))
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+        if destination.is_dir() and (destination / "metadata.toml").is_file():
+            if (
+                current_metadata.get("framework_version") == VERSION
+                and current_metadata.get("framework_sha256") == digest
+                and previous_inventory == expected_inventory
+                and all(
+                    current_inventory.get(path) == expected
+                    for path, expected in expected_inventory.items()
+                )
+            ):
+                return
+        managed_digest = tree_digest(temp)
         (temp / "metadata.toml").write_text(
-            f'framework_version = "{VERSION}"\nframework_major = "{MAJOR}"\ncontent_sha256 = "{digest}"\n',
+            f'framework_version = "{VERSION}"\nframework_major = "{MAJOR}"\n'
+            f'framework_sha256 = "{digest}"\ncontent_sha256 = "{managed_digest}"\n'
+            f"framework_inventory = {json.dumps(json.dumps(expected_inventory, sort_keys=True))}\n",
             encoding="utf-8",
         )
         previous = parent / ".agent-engineering-framework.previous"
+        previous_stash = Path(raw_temp) / "previous"
+        had_previous = previous.exists()
         if previous.exists():
-            shutil.rmtree(previous)
-        if destination.exists():
-            if not (destination / "metadata.toml").is_file():
-                if not force:
-                    fail(f"refusing to replace unmanaged directory: {destination}")
-                remove_path(destination)
+            os.replace(previous, previous_stash)
+        rotated = False
+        try:
+            if destination.exists():
+                if not (destination / "metadata.toml").is_file():
+                    if not force:
+                        fail(f"refusing to replace unmanaged directory: {destination}")
+                    remove_path(destination)
+                else:
+                    os.replace(destination, previous)
+                    rotated = True
+            os.replace(temp, destination)
+        except BaseException as error:
+            # A failed second replace must not strand the consumer without its
+            # managed tree. Copy rather than move so the recovery backup stays.
+            restore_error: BaseException | None = None
+            try:
+                if rotated and previous.is_dir() and not destination.exists():
+                    shutil.copytree(previous, destination, symlinks=True)
+                if had_previous and previous_stash.exists() and not previous.exists():
+                    os.replace(previous_stash, previous)
+            except BaseException as rollback_error:
+                restore_error = rollback_error
+            if restore_error is None:
+                print(f"SYNC_ASSET_ROLLBACK: restored {destination}", file=sys.stderr)
             else:
-                os.replace(destination, previous)
-        os.replace(temp, destination)
+                print(
+                    f"SYNC_ASSET_ROLLBACK: restore failed; retained backup {previous}; "
+                    f"error={restore_error}",
+                    file=sys.stderr,
+                )
+            raise
         if previous.exists():
             shutil.rmtree(previous)
+        if previous_stash.exists():
+            shutil.rmtree(previous_stash)
 
 
 def tree_digest(root: Path) -> str:
@@ -1897,11 +2029,54 @@ def tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+def is_generated_runtime(relative: Path) -> bool:
+    """Files produced by Python/tools are never canonical or copied extensions."""
+    return (
+        "__pycache__" in relative.parts
+        or relative.suffix in {".pyc", ".pyo"}
+        or "runtime" in relative.parts
+        or relative.name in {".coverage", ".pytest_cache"}
+    )
+
+
+def ignore_generated_runtime(_directory: str, names: list[str]) -> set[str]:
+    return {name for name in names if is_generated_runtime(Path(name))}
+
+
+def tree_inventory(root: Path) -> dict[str, str]:
+    inventory: dict[str, str] = {}
+    if not root.is_dir():
+        return inventory
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if path.is_file() and not is_generated_runtime(relative) and relative.name != "metadata.toml":
+            inventory[relative.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return inventory
+
+
+def metadata_inventory(metadata: dict) -> dict[str, str]:
+    value = metadata.get("framework_inventory")
+    if not isinstance(value, str):
+        return {}
+    try:
+        parsed = json.loads(value)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()) else {}
+
+
 def expected_digest(profile: str) -> str:
     with tempfile.TemporaryDirectory(prefix="aef-digest-") as raw:
         temporary_root = Path(raw)
         copy_assets(temporary_root, profile)
         return tree_digest(temporary_root / MANAGED_REL)
+
+
+def expected_inventory(profile: str) -> dict[str, str]:
+    with tempfile.TemporaryDirectory(prefix="aef-inventory-") as raw:
+        temporary_root = Path(raw)
+        copy_assets(temporary_root, profile)
+        return tree_inventory(temporary_root / MANAGED_REL)
 
 
 def remove_path(path: Path) -> None:
@@ -2207,6 +2382,12 @@ def command_init(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     if not root.is_dir():
         fail(f"not a repository directory: {root}")
+    with consumer_sync_lock(root):
+        ensure_no_retained_recovery((root / MANAGED_REL).parent)
+        _command_init_locked(args, root)
+
+
+def _command_init_locked(args: argparse.Namespace, root: Path) -> None:
     if getattr(args, "opencode_pure_discovery", False) and opencode_compat.installed_major(root) != 1:
         fail("--opencode-pure-discovery requires a verified OpenCode 1 installation; native V2 does not support --pure")
     existing: dict | None = None
@@ -2353,7 +2534,135 @@ def command_init(args: argparse.Namespace) -> None:
     print(f"SHELL_PATH: {shell_status}" + (f" ({shell_detail})" if shell_detail else ""))
 
 
+@contextlib.contextmanager
+def consumer_sync_lock(root: Path):
+    """Serialize every mutation of one consumer's managed installation."""
+    if fcntl is None:  # pragma: no cover - non-POSIX platforms fail closed
+        fail("UNSUPPORTED_LOCK: managed sync requires POSIX file locking")
+    path = root / SYNC_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a+")
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fail("SYNC_BUSY: another managed sync is running for this consumer")
+        yield
+    finally:
+        if fcntl is not None:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        handle.close()
+
+
+def sync_owned_paths(root: Path, data: dict) -> list[Path]:
+    """Every path `sync` may mutate for this consumer, not just the managed tree."""
+    paths = [
+        root / ".agent-framework.toml",
+        root / "AGENTS.md",
+        root / AI_MEMORY_FILE,
+        root / MANAGED_REL,
+        root / HARNESS_RECORD,
+        root / model_catalog.LOCK_PATH,
+    ]
+    for harness in data["harnesses"]:
+        paths.append(root / HARNESS_DIRS[harness])
+    return paths
+
+
+def snapshot_sync_paths(root: Path, snapshot: Path, data: dict) -> dict[str, str]:
+    inventory: dict[str, str] = {}
+    for path in sync_owned_paths(root, data):
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            continue
+        key = relative.as_posix()
+        if key in inventory:
+            continue
+        target = snapshot / relative
+        if path.is_dir() and not path.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(path, target, symlinks=True)
+            inventory[key] = "directory"
+        elif path.exists() or path.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                target.symlink_to(os.readlink(path))
+            else:
+                shutil.copy2(path, target)
+            inventory[key] = "file"
+        else:
+            inventory[key] = "missing"
+    return inventory
+
+
+def restore_sync_snapshot(root: Path, snapshot: Path, inventory: dict[str, str]) -> None:
+    for relative in sorted(
+        inventory, key=lambda value: (len(Path(value).parts), value), reverse=True
+    ):
+        remove_path(root / relative)
+    for relative, kind in inventory.items():
+        if kind == "missing":
+            continue
+        source = snapshot / relative
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if kind == "directory":
+            shutil.copytree(source, target, symlinks=True)
+        elif source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        else:
+            shutil.copy2(source, target)
+
+
 def command_sync(args: argparse.Namespace) -> None:
+    root = Path(args.root).resolve()
+    parent = (root / MANAGED_REL).parent
+    with consumer_sync_lock(root):
+        ensure_no_retained_recovery(parent)
+        data = parse_manifest(root)
+        raw = tempfile.mkdtemp(dir=parent, prefix=".aef-transaction-")
+        snapshot = Path(raw)
+        cleanup_snapshot = True
+        try:
+            inventory = snapshot_sync_paths(root, snapshot, data)
+            try:
+                _perform_sync(args)
+            except BaseException:
+                try:
+                    restore_sync_snapshot(root, snapshot, inventory)
+                except BaseException as restore_error:
+                    retained = parent / ".agent-engineering-framework.previous"
+                    if retained.exists() or retained.is_symlink():
+                        retained = parent / f".agent-engineering-framework.previous.recovery-{os.getpid()}"
+                    try:
+                        os.replace(snapshot, retained)
+                        retained_detail = str(retained)
+                    except BaseException as retain_error:
+                        cleanup_snapshot = False
+                        retained_detail = f"unretained ({retain_error}); kept {snapshot}"
+                    print(
+                        f"SYNC_ROLLBACK: restore failed; backup {retained_detail}; "
+                        f"error={restore_error}",
+                        file=sys.stderr,
+                    )
+                    raise
+                # A verified restore makes an asset-level rotation backup
+                # redundant, so it must not block the next sync forever.
+                previous = parent / ".agent-engineering-framework.previous"
+                if previous.exists() or previous.is_symlink():
+                    remove_path(previous)
+                print(f"SYNC_ROLLBACK: restored {root}", file=sys.stderr)
+                raise
+        finally:
+            if cleanup_snapshot and snapshot.exists():
+                shutil.rmtree(snapshot, ignore_errors=True)
+
+
+def _perform_sync(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     data = parse_manifest(root)
     if getattr(args, "update_manifest", False):
@@ -2497,9 +2806,13 @@ def command_doctor(args: argparse.Namespace) -> None:
     if not managed.is_dir() or not (managed / "metadata.toml").is_file():
         errors.append("managed assets missing")
     else:
-        expected = tree_digest(managed)
         meta = load_toml(managed / "metadata.toml")
-        if meta.get("content_sha256") != expected:
+        expected_files = expected_inventory(profile)
+        current_files = tree_inventory(managed)
+        if (
+            meta.get("framework_sha256") != expected_digest(profile)
+            or any(current_files.get(path) != digest for path, digest in expected_files.items())
+        ):
             errors.append("managed assets stale or modified; run agent-kit sync")
         if not (managed / "profiles" / f"{profile}.md").is_file():
             errors.append(f"managed profile missing: {profile}")
@@ -3107,9 +3420,15 @@ def command_diff(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     data = parse_manifest(root)
     managed = root / MANAGED_REL
-    current = tree_digest(managed) if managed.is_dir() else None
     expected = expected_digest(data["profile"])
-    print(f"MANAGED_ASSETS: {'change' if current != expected else 'unchanged'}")
+    expected_files = expected_inventory(data["profile"])
+    current_files = tree_inventory(managed)
+    metadata = load_toml(managed / "metadata.toml") if (managed / "metadata.toml").is_file() else {}
+    managed_match = (
+        metadata.get("framework_sha256") == expected
+        and all(current_files.get(path) == digest for path, digest in expected_files.items())
+    )
+    print(f"MANAGED_ASSETS: {'unchanged' if managed_match else 'change'}")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8") if (root / "AGENTS.md").is_file() else ""
     print(f"AGENTS_BLOCK: {'present' if agents.count(MARKER_START) == agents.count(MARKER_END) == 1 else 'change'}")
     if data.get("ai_memory", True) is False:

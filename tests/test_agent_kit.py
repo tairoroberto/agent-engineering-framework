@@ -1044,7 +1044,7 @@ class AgentKitTest(unittest.TestCase):
                         "at": f"2026-09-10T00:01:0{attempt}+00:00",
                     }))
             receipts = root / ".agent-managed" / "runtime" / "dispatch-receipts.jsonl"
-            receipts.parent.mkdir(parents=True)
+            receipts.parent.mkdir(parents=True, exist_ok=True)
             receipts.write_text("\n".join(events) + "\n", encoding="utf-8")
 
             result = subprocess.run(

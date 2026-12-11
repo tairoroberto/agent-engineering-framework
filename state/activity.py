@@ -1620,17 +1620,30 @@ def usage_report(root: Path) -> dict[str, Any]:
     if feature_root.is_dir():
         paths.extend(sorted(feature_root.glob("*/metrics.jsonl")))
     seen: set[tuple[Any, ...]] = set()
+    invalid_entries = 0
     for path in paths:
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError:
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError):
+            invalid_entries += 1
             continue
         for line in lines:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
+                invalid_entries += 1
+                continue
+            if not isinstance(event, dict):
+                invalid_entries += 1
                 continue
             key = (event.get("at"), event.get("task"), event.get("model"), event.get("role") or event.get("agent"), event.get("result"))
+            try:
+                hash(key)
+            except TypeError:
+                invalid_entries += 1
+                continue
             if key in seen:
                 continue
             seen.add(key)
@@ -1654,5 +1667,6 @@ def usage_report(root: Path) -> dict[str, Any]:
                 if isinstance(event.get("escalationCount"), int):
                     grouped["escalations"] += event["escalationCount"]
     return {"schemaVersion": 1, "models": totals, "roles": roles, "providers": providers,
-            "tokensUnknown": any(value["tokenSamples"] < value["runs"] for value in totals.values()),
-            "costUnknown": any(value["costSamples"] < value["runs"] for value in totals.values())}
+            "invalidEntries": invalid_entries,
+            "tokensUnknown": bool(invalid_entries) or any(value["tokenSamples"] < value["runs"] for value in totals.values()),
+            "costUnknown": bool(invalid_entries) or any(value["costSamples"] < value["runs"] for value in totals.values())}

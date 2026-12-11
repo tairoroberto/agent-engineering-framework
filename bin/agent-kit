@@ -2958,14 +2958,31 @@ def command_install(_: argparse.Namespace) -> None:
 
 
 def command_status(args: argparse.Namespace) -> None:
+    from state import operational_status
+
     root = Path(args.root).resolve()
     data = parse_manifest(root)
+    try:
+        report = operational_status.collect(root, data.get("state", {}))
+        usage = activity_runtime.usage_report(root)
+        if usage.get("models"):
+            report["tokens"] = {"availability": "recorded", "models": usage["models"],
+                               "partial": usage.get("tokensUnknown", True),
+                               "scope": "current worktree receipts; missing samples are unknown"}
+        if usage.get("invalidEntries"):
+            report["tokens"].update(partial=True, invalidEntries=usage["invalidEntries"])
+    except (ValueError, OSError) as error:
+        fail(str(error))
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return
     registry = config_path()
     print(f"FRAMEWORK: {VERSION}")
     print(f"PROFILE: {data['profile']}")
     print("PROTOCOL: engineering-protocol")
     print("WORKFLOWS: " + ", ".join(WORKFLOWS))
     print(f"REGISTRY: {'present' if registry.is_file() else 'missing'}")
+    print(operational_status.render(report))
 
 
 def environment_requirements() -> tuple[environment_runtime.EnvironmentRequirement, ...]:
@@ -3502,6 +3519,7 @@ def main() -> None:
     install = sub.add_parser("install")
     install.set_defaults(func=command_install)
     status = sub.add_parser("status")
+    status.add_argument("--json", action="store_true", help="read-only operational evidence; no model calls")
     status.set_defaults(func=command_status)
     env = sub.add_parser("env", help="check and repair local agent dependencies")
     env_mode = env.add_mutually_exclusive_group()

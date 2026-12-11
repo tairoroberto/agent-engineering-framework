@@ -120,7 +120,17 @@ recorded as a fact-only `DispatchReceipt` with model, effort, token/cache/cost,
 
 Use `agent-kit tasks list` to show open tasks from every canonical feature state.
 Add `--feature`, repeated `--status`, `--all`, or `--json` for focused and
-machine-readable views.
+machine-readable task views.
+
+Use `agent-kit status` for a compact operational snapshot, or `agent-kit status
+--json` for filenames, branch heads, commits outside local `main`, canonical task
+states and recorded gate/review references per accessible Git worktree. This is
+read-only and deterministic: no model calls, sync, pruning or integration. Task
+counts are per worktree; duplicated feature copies remain visible. Recorded
+validations are not a current-source approval. Missing processes, usage samples
+or worktree paths remain unknown or unavailable. Process candidates expose only
+names/PIDs; their project ownership is unknown. Token totals cover existing
+receipts in the selected worktree, with partial coverage indicated in JSON.
 
 ## Ownership
 

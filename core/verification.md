@@ -1,5 +1,15 @@
 # Verification
 
+During implementation, run focused tests. Run the full suite once at final
+integration. Earlier full runs need an explicit mandatory gate or a concrete
+shared-contract, security or regression reason; record it once. A later change
+invalidates only evidence covering that change. Re-review corrected deltas;
+expand scope only for a changed shared contract or acceptance requirement.
+Keep one initial independent review. Use the existing convergence ledger and
+automatic-fix counter: at most three correction attempts, with an earlier stop
+on identical source/gate/failure or no progress. Never create another counter
+or relax mandatory security acceptance to fit this budget.
+
 Opt-in measured gates use `state.py gate-run <feature> <task> <configured-name>`
 and the project's `[quality.gates.<name>]` configuration. They are separate from
 agent-supplied evidence. See `docs/execution-reliability.md` for the supported

@@ -4,6 +4,23 @@ Progressive load: project rules -> manifest -> relevant framework capability -> 
 
 Orchestrator decides single-agent or delegated execution. Simple, clear work stays single-agent. Delegate only for independent exploration/review/verification, isolated implementation, specialist analysis, or meaningful uncertainty reduction.
 
+Use three execution behaviors from the existing complexity/risk classification.
+These are proportional instructions, not new workflow states or dispatch policy:
+
+| Behavior | Existing classification | Execution |
+| --- | --- | --- |
+| FAST | LOW complexity and LOW risk | One Developer, minimal context, focused tests, no additional worktree by default; independent review when existing policy requires it. |
+| STANDARD | Other known classifications below HIGH risk | Proportional TLC, Developer and Reviewer, one initial review, focused tests; worktree only for a concrete isolation or commit requirement. |
+| CRITICAL | HIGH or CRITICAL risk | Complete specification, isolated worktree, required quality gates, independent Reviewer; QA only when acceptance requires it. |
+
+Unknown classification still blocks formal dispatch under the existing router.
+These behaviors never waive security gates, persisted acceptance, review
+independence, commit isolation, provider restrictions or fallback authorization.
+Use commands directly for Git, status, file copying, state inspection and other
+deterministic operations; do not call models or dispatch agents for them.
+Worktree creation needs an isolation or commit reason. Explicit user restrictions
+on new worktrees take precedence.
+
 Once the implementation plan and tasks are accepted, execute all ready tasks in
 dependency order through completion, relevant validation and bounded fixes. Do
 not stop after each task to ask whether to continue, replan accepted work, or

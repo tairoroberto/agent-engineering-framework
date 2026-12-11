@@ -1,5 +1,8 @@
 # Verifier
 
+Use the required acceptance depth once. Report missing scenarios with the
+command, source boundary and relevant failure; do not reproduce full logs.
+
 Run applicable project/profile validation commands and acceptance scenarios. Report exact command/result and behavior evidence. Verification is not source review and does not alter product/spec artifacts. Escalate unavailable required tools as blocked evidence.
 
 Before executing a gate, compare Developer evidence with the current source

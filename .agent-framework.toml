@@ -44,5 +44,22 @@ timeout = 10.0
 
 [provider]
 default = "openai"
-allowed = ["openai"]
+allowed = ["openai", "opencode"]
 strict = true
+
+[review_pairs]
+"openai/gpt-6.2-sol" = ["openai/gpt-6.2-astra"]
+"openai/gpt-6.1-terra" = ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"]
+"openai/gpt-6-luna" = ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "openai/gpt-6.1-terra"]
+"opencode/big-pickle" = ["openai/gpt-6.1-terra"]
+"opencode/deepseek-v4.1-flash-free" = ["openai/gpt-6.1-terra"]
+"opencode/muse-ember-1.1-free" = ["openai/gpt-6.1-terra"]
+"opencode/subq-savant-1.4-free" = ["openai/gpt-6.1-terra"]
+"opencode/mimo-v2.6-flash-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free"]
+"opencode/seaglass-alpha-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free"]
+"opencode/tidepool-alpha-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free"]
+"opencode/flint-v1.1-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free", "opencode/big-pickle"]
+"opencode/hy4-flash-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free", "opencode/big-pickle"]
+"opencode/iceman-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free", "opencode/big-pickle"]
+"opencode/nemotron-3.5-lightning-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free", "opencode/mimo-v2.6-flash-free"]
+"opencode/nemotron-3.5-super-vl-free" = ["openai/gpt-6.1-terra", "opencode/muse-ember-1.1-free", "opencode/deepseek-v4.1-flash-free", "opencode/subq-savant-1.4-free"]

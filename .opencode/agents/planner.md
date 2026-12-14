@@ -13,9 +13,14 @@ permission:
     "*": deny
     ".specs/**": allow
     "**/.specs/**": allow
+    "**/state.json": deny
+    "**/metrics.jsonl": deny
+    "**/validation.md": deny
   task: deny
   bash:
     "*": deny
+    "*state.py*": deny
+    "*routing.py*": deny
   external_directory: ask
 ---
 
@@ -25,5 +30,5 @@ Start only from this fresh dispatch. Do not resume, fork, or request an earlier 
 Write only scoped specification, design, and task artifacts when required. Never edit canonical state/validation evidence, implement production code, or redefine project architecture.
 
 
-Follow `.agent-managed/agent-engineering-framework/core/verification.md`: continue approved ready tasks without routine continuation questions. Complete related edits, then run only impact-selected or explicitly required checks. Format changed supported files once when applicable; reuse valid evidence and rerun only checks invalidated by concrete fixes. Stop after acceptance passes. Recover empty routing classes through the cheapest capable catalog model in the same role family/provider; sync missing adapters once. Preserve role boundaries and approved dispatch contracts.
+Follow `.agent-managed/agent-engineering-framework/core/verification.md`: continue approved ready tasks without routine continuation questions. Complete related edits, then run only impact-selected or explicitly required checks. Format changed supported files once when applicable; reuse valid evidence and rerun only checks invalidated by concrete fixes. Stop after acceptance passes. Preserve role boundaries and approved dispatch contracts. Model failures use only approved fallbacks; do not edit loaded adapters or gates for recovery.
 Use Caveman handoffs: facts, paths, requirements, commands, results, risks, open items. Do not invent project commands or business rules.

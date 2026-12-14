@@ -92,6 +92,16 @@ class AgentKitTest(unittest.TestCase):
             self.run_cli(root, "sync", env=env)
             self.assertEqual(3, sentinel.read_text(encoding="utf-8").count("loaded"))
 
+    def test_legacy_toml_parser_accepts_review_pair_model_ids(self) -> None:
+        text = (
+            '[review_pairs]\n'
+            '"github-copilot/gpt-5.6-luna" = ["github-copilot/claude-opus-4.1"] # approved pairing\n'
+        )
+        self.assertEqual(
+            {"review_pairs": {"github-copilot/gpt-5.6-luna": ["github-copilot/claude-opus-4.1"]}},
+            agent_kit.parse_flat_toml_text(text, "fixture"),
+        )
+
     def test_fallback_toml_parser_handles_decision_defaults_and_rejects_special_floats(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "config.toml"

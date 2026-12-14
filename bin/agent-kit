@@ -906,7 +906,7 @@ def parse_flat_toml_text(text: str, label: str) -> dict:
     node = data
     lines = text.splitlines()
     for number, raw in enumerate(lines, 1):
-        line = raw.split("#", 1)[0].strip()
+        line = strip_toml_comment(raw).strip()
         if not line:
             continue
         section = re.fullmatch(r"\[([A-Za-z0-9_.-]+)\]", line)
@@ -915,10 +915,12 @@ def parse_flat_toml_text(text: str, label: str) -> dict:
             for part in section.group(1).split("."):
                 node = node.setdefault(part, {})
             continue
-        match = re.fullmatch(r"([A-Za-z0-9_-]+)\s*=\s*(.+)", line)
+        match = re.fullmatch(r'([A-Za-z0-9_-]+|"[A-Za-z0-9_./:+-]+")\s*=\s*(.+)', line)
         if not match:
             fail(f"invalid TOML {label}:{number}")
         key, raw_value = match.groups()
+        if key.startswith('"'):
+            key = key[1:-1]
         if raw_value in {"true", "false"}:
             value: object = raw_value == "true"
         elif re.fullmatch(r'"(?:[^"\\]|\\.)*"', raw_value):

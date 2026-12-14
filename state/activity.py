@@ -119,6 +119,12 @@ def load_project_manifest(root: Path) -> dict[str, Any]:
         if "=" not in stripped:
             continue
         key, raw = (part.strip() for part in stripped.split("=", 1))
+        if table is result.get("review_pairs") and key.startswith('"'):
+            # Model IDs contain "/", so canonical review-pair keys are quoted.
+            try:
+                key = json.loads(key)
+            except json.JSONDecodeError:
+                continue
         if raw.lower() in {"true", "false"}:
             value: Any = raw.lower() == "true"
         elif raw.startswith(("[", "{")):

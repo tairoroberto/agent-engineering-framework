@@ -1,1 +1,1256 @@
-{"schemaVersion": 1, "modelClasses": {"cost-efficient-coding": {"candidates": [{"agent": "developer-low-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "balanced-coding": {"candidates": [{"agent": "developer-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "strong-coding": {"candidates": [{"agent": "developer-high-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}, "strongest-appropriate": {"candidates": [{"agent": "developer-critical-openai", "model": "openai/gpt-6-astra", "provider": "openai"}]}}, "reviewClasses": {"independent-reviewer": {"candidates": [{"agent": "reviewer-openai", "model": "openai/gpt-5.6-terra", "provider": "openai"}]}, "specialist-review": {"candidates": [{"agent": "reviewer-specialist-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}}, "qaClasses": {"qa-basic": {"candidates": [{"agent": "qa-basic-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "qa-targeted": {"candidates": [{"agent": "qa-targeted-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "qa-adversarial": {"candidates": [{"agent": "qa-adversarial-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}}}
+{
+  "schemaVersion": 1,
+  "modelClasses": {
+    "cost-efficient-coding": {
+      "candidates": [
+        {
+          "agent": "developer",
+          "model": "opencode/big-pickle",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-openai",
+          "model": "openai/gpt-5.6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-low-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-low-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    },
+    "balanced-coding": {
+      "candidates": [
+        {
+          "agent": "developer",
+          "model": "opencode/big-pickle",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-high",
+          "model": "opencode/muse-spark-1.3-contributor-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-critical",
+          "model": "opencode/nemotron-3-ultra-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-openai",
+          "model": "openai/gpt-5.5",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "developer-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    },
+    "strong-coding": {
+      "candidates": [
+        {
+          "agent": "developer-high",
+          "model": "opencode/muse-spark-1.3-contributor-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-critical",
+          "model": "opencode/nemotron-3-ultra-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-high-openai",
+          "model": "openai/gpt-5.6-sol",
+          "provider": "openai"
+        }
+      ]
+    },
+    "strongest-appropriate": {
+      "candidates": [
+        {
+          "agent": "developer-critical",
+          "model": "opencode/nemotron-3-ultra-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-high",
+          "model": "opencode/muse-spark-1.3-contributor-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "developer-critical-openai",
+          "model": "openai/gpt-6-astra",
+          "provider": "openai"
+        }
+      ]
+    }
+  },
+  "reviewClasses": {
+    "independent-reviewer": {
+      "candidates": [
+        {
+          "agent": "reviewer",
+          "model": "opencode/nemotron-3-ultra-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-openai",
+          "model": "openai/gpt-5.6-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    },
+    "specialist-review": {
+      "candidates": [
+        {
+          "agent": "reviewer-specialist",
+          "model": "opencode/muse-spark-1.3-contributor-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-openai",
+          "model": "openai/gpt-5.6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "reviewer-specialist-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    }
+  },
+  "qaClasses": {
+    "qa-basic": {
+      "candidates": [
+        {
+          "agent": "qa-basic-openai",
+          "model": "openai/gpt-5.6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-basic-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-basic-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    },
+    "qa-targeted": {
+      "candidates": [
+        {
+          "agent": "qa-targeted",
+          "model": "opencode/big-pickle",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-openai",
+          "model": "openai/gpt-5.5",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-targeted-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-targeted-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    },
+    "qa-adversarial": {
+      "candidates": [
+        {
+          "agent": "qa-adversarial",
+          "model": "opencode/nemotron-3-ultra-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-openai",
+          "model": "openai/gpt-5.6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-3c3df1a6b2",
+          "model": "openai/gpt-5.3-codex-spark",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-5c41c571b8",
+          "model": "openai/gpt-5.4",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-d2f152391e",
+          "model": "openai/gpt-5.4-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-6a0a1ce843",
+          "model": "openai/gpt-5.4-mini",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-420b13a774",
+          "model": "openai/gpt-5.4-mini-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-64e0eafc7e",
+          "model": "openai/gpt-5.5-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-66f6a96078",
+          "model": "openai/gpt-5.6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-3dd2e71b50",
+          "model": "openai/gpt-5.6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-702e8c76af",
+          "model": "openai/gpt-5.6-terra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-5c7dfe2d30",
+          "model": "openai/gpt-6-astra-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-f368bd596f",
+          "model": "openai/gpt-6-luna",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-2edc1b61f4",
+          "model": "openai/gpt-6-luna-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-bd0c5f14d1",
+          "model": "openai/gpt-6-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-2853ce6d36",
+          "model": "openai/gpt-6-sol-fast",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-opencode",
+          "model": "opencode/ling-3.0-flash-fin-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-a05091e93d",
+          "model": "opencode/longcat-2.5-preview-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-8b95ef74b4",
+          "model": "opencode/mimo-v2.6-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-04b3f35abb",
+          "model": "opencode/nemotron-3.5-lightning-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-8750d92d62",
+          "model": "opencode/space-bunny-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-openai-b05ccc6533",
+          "model": "openai/gpt-6.1-terra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-df9066b73d",
+          "model": "openai/gpt-6.2-astra",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-openai-9a7c48b77e",
+          "model": "openai/gpt-6.2-sol",
+          "provider": "openai"
+        },
+        {
+          "agent": "qa-adversarial-opencode-ffd90b0284",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-3556482150",
+          "model": "opencode/flint-v1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-0adc04c6d3",
+          "model": "opencode/hy4-flash-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-e08535fed4",
+          "model": "opencode/iceman-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-cf7b6248b6",
+          "model": "opencode/muse-ember-1.1-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-f912e2010a",
+          "model": "opencode/nemotron-3.5-super-vl-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-d3248d3e81",
+          "model": "opencode/seaglass-alpha-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-b68f5c45f2",
+          "model": "opencode/subq-savant-1.4-free",
+          "provider": "opencode"
+        },
+        {
+          "agent": "qa-adversarial-opencode-833aa29a70",
+          "model": "opencode/tidepool-alpha-free",
+          "provider": "opencode"
+        }
+      ]
+    }
+  },
+  "policy": ".agent-managed/agent-engineering-framework/skills/engineering-protocol/references/routing-policy.json",
+  "reviewPairs": {
+    "opencode/mimo-v2.5-free": [
+      "opencode/nemotron-3-ultra-free"
+    ],
+    "opencode/big-pickle": [
+      "opencode/nemotron-3-ultra-free"
+    ],
+    "opencode/muse-spark-1.3-contributor-free": [
+      "opencode/nemotron-3-ultra-free"
+    ],
+    "openai/gpt-5.6-luna": [
+      "openai/gpt-5.6-terra"
+    ],
+    "openai/gpt-5.5": [
+      "openai/gpt-5.6-terra"
+    ],
+    "openai/gpt-5.6-sol": [
+      "openai/gpt-5.6-terra"
+    ]
+  }
+}

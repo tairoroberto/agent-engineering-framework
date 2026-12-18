@@ -73,3 +73,23 @@ Houve 861.890 tokens de cache lido. A falha foi injetada para testar a
 revisão. Excluir esse caso de taxas de defeitos espontâneos e de estimativas
 de custo típico. As chamadas foram reais e o acompanhamento entre etapas
 foi manual. Este ensaio não comprova autocorreção automática.
+
+## Detecção de regressões no framework
+
+Em 18/12/2026, usei cópias temporárias de `git archive` de `0309d49` e
+`b98219e`, com Python 3.14. Apliquei uma alteração por vez, restaurei o
+original, repeti a alteração e restaurei novamente. Cada execução usou
+`python3.14 -B -m unittest -q tests.test_MODULO -k FILTRO`.
+Cada filtro selecionou um teste. Exigi falha de asserção com o defeito e
+sucesso com o original. Erros de importação ou execução invalidariam o ensaio.
+
+| Defeito isolado | Módulo | Filtro | Sequência em cada versão |
+| --- | --- | --- | --- |
+| Ignorar a exigência de sandbox de leitura na observação do revisor Codex | codex_review_contract | native_model_observation_requires | falha, passa, falha, passa |
+| Aceitar mensagem de outro agente na consulta SQLite do OpenCode | opencode_observation | identity_requires_native | falha, passa, falha, passa |
+| Ignorar divergência entre versão revisada e versão aceita | delivery_usage | delivery_counts_rework | falha, passa, falha, passa |
+| Contar novamente evento Codex com o mesmo total acumulado | codex_review_contract | native_model_observation_requires | falha, passa, falha, passa |
+
+Os testes detectaram 4 de 4 defeitos distintos e as 4 reintroduções em cada
+versão. A amostra foi intencional. A taxa vale apenas para esses quatro casos.
+A repetição na segunda versão não aumenta o número de defeitos distintos.

@@ -40,10 +40,15 @@ def evidence(root: Path, state_path: Path) -> dict:
                 raise ValueError("invalid task state")
             for task_id, raw in state["tasks"].items():
                 task = raw if isinstance(raw, dict) else {"status": raw}
+                convergence = task.get("convergence") or {}
+                review = state.get("gates", {}).get(f"reviewer-{task_id}", {})
+                blocking = sum(item.get("severity") in {"BLOCKER", "MAJOR"}
+                               for item in convergence.get("reviewFindings", []))
                 tasks.append({"feature": path.parent.name, "task": task_id,
                               "status": task.get("status"), "mode": execution_mode(task),
-                              "blockReason": task.get("blockReason")})
-                convergence = task.get("convergence") or {}
+                              "blockReason": task.get("blockReason"),
+                              "recordedClosure": (convergence.get("developerClosure") or {}).get("status"),
+                              "recordedReview": review.get("result"), "blockingFindings": blocking})
                 for fingerprint, gate in convergence.get("gateLedger", {}).items():
                     validations.append({"feature": path.parent.name, "task": task_id,
                                         "kind": "gate", "fingerprint": fingerprint,
@@ -154,6 +159,9 @@ def render(report: dict) -> str:
                      f"validations={validations} (recorded; freshness unverified)")
         for task in tree.get("tasks", []):
             lines.append(f"  {task['feature']}/{task['task']}: {task['status']} {task['mode']}")
+            if task.get("recordedClosure") or task.get("recordedReview") or task.get("blockingFindings"):
+                lines.append(f"    Recorded: closure={task['recordedClosure'] or 'unknown'} "
+                             f"review={task['recordedReview'] or 'unknown'} blocking={task['blockingFindings']}")
         results = {}
         for item in tree.get("validations", []):
             result = item.get("result", "review-recorded")

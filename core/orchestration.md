@@ -13,6 +13,12 @@ These are proportional instructions, not new workflow states or dispatch policy:
 | STANDARD | Other known classifications below HIGH risk | Proportional TLC, Developer and Reviewer, one initial review, focused tests; worktree only for a concrete isolation or commit requirement. |
 | CRITICAL | HIGH or CRITICAL risk | Complete specification, isolated worktree, required quality gates, independent Reviewer; QA only when acceptance requires it. |
 
+Before adding an optional agent, identify the specific question or independent
+failure scenario it will cover. Reuse existing gate evidence for unchanged
+inputs. Send the goal, acceptance criteria, owned paths and relevant evidence
+references. Do not copy entire histories or ask QA to repeat Developer checks
+without an independent hypothesis. Required reviews and QA still apply.
+
 Unknown classification still blocks formal dispatch under the existing router.
 These behaviors never waive security gates, persisted acceptance, review
 independence, commit isolation, provider restrictions or fallback authorization.

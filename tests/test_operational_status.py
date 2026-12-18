@@ -47,6 +47,22 @@ class OperationalStatusTest(unittest.TestCase):
             self.assertEqual(tree["validations"][0]["current"], "unverified")
             self.assertIn("blocked", status.render(report))
 
+    def test_verified_implementation_is_distinct_from_acceptance(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / ".specs/features/demo/state.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({
+                "tasks": {"T1": {"status": "blocked", "reviewIteration": 2, "convergence": {
+                    "developerClosure": {"status": "VERIFIED"},
+                    "reviewFindings": [{"severity": "MAJOR"}, {"severity": "MINOR"}]}}},
+                "gates": {"reviewer-T1": {"result": "FAIL"}}}))
+            task = status.evidence(root, Path(".specs/features"))["tasks"][0]
+            self.assertEqual(task["status"], "blocked")
+            self.assertEqual(task["recordedClosure"], "VERIFIED")
+            self.assertEqual(task["recordedReview"], "FAIL")
+            self.assertEqual(task["blockingFindings"], 1)
+
     def test_missing_worktree_and_denied_process_listing_are_unknown(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

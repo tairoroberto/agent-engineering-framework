@@ -10,6 +10,14 @@ automatic-fix counter: at most three correction attempts, with an earlier stop
 on identical source/gate/failure or no progress. Never create another counter
 or relax mandatory security acceptance to fit this budget.
 
+For a defect, reproduce the failing behavior before the fix when feasible.
+Run the same check after the fix and retain the failing and passing outcomes
+in existing evidence. If reproduction is impractical, state the gap and the
+closest observable check. For high-risk changes, exercise a distinct failure
+path such as interrupted publication or conflicting edits. Reuse an existing
+regression test when it detects the original failure. A passing suite alone
+does not establish that the reported defect was fixed.
+
 Opt-in measured gates use `state.py gate-run <feature> <task> <configured-name>`
 and the project's `[quality.gates.<name>]` configuration. They are separate from
 agent-supplied evidence. See `docs/execution-reliability.md` for the supported

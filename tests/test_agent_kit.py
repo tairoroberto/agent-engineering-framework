@@ -90,6 +90,9 @@ class AgentKitTest(unittest.TestCase):
             self.run_cli(root, "init", "--profile", "generic", env=env)
             self.run_cli(root, "sync", env=env)
             self.run_cli(root, "sync", env=env)
+            skill = ".agent-managed/agent-engineering-framework/skills/ponytail/SKILL.md"
+            self.assertIn(skill, (root / "AGENTS.md").read_text())
+            self.assertEqual((root / skill).read_bytes(), (FRAMEWORK / "skills/ponytail/SKILL.md").read_bytes())
             self.assertEqual(3, sentinel.read_text(encoding="utf-8").count("loaded"))
 
     def test_legacy_toml_parser_accepts_review_pair_model_ids(self) -> None:

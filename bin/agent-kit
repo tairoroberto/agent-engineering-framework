@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+from contextvars import ContextVar
 import hashlib
 import json
 import math
@@ -57,6 +58,7 @@ WORKFLOWS = {
 }
 HARNESS_RECORD = Path(".agent-managed/harness-adapters.json")
 SYNC_LOCK = Path(".agent-managed/runtime/sync.lock")
+SYNC_TRANSACTION = ContextVar("sync_transaction", default=None)
 RECOVERY_BACKUP_GLOB = ".agent-engineering-framework.previous*"
 AI_MEMORY_FILE = Path(".ai-memory.toml")
 AI_MEMORY_REQUIRED = ("workspace", "project", "drop_subagent_captures")
@@ -829,12 +831,13 @@ def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = Fal
             backup_once(root, target, f"{target_relative.replace('/', '-').replace('.', '_')}.before-replace-managed")
     changed: list[str] = []
     for target_relative, target, expected, _current, _known in planned:
+        journal_sync_write(root, target, expected)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(expected)
+        write_bytes_atomic(target, expected)
         record[target_relative] = hashlib.sha256(expected).hexdigest()
         changed.append(target_relative)
     record_path.parent.mkdir(parents=True, exist_ok=True)
-    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_bytes_atomic(record_path, (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     return changed
 
 
@@ -873,7 +876,7 @@ def prune_obsolete_managed_adapters(root: Path, data: dict, extra_models: list[d
             removed.append(relative)
         record.pop(relative, None)
     record_path.parent.mkdir(parents=True, exist_ok=True)
-    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_bytes_atomic(record_path, (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     return removed
 
 
@@ -1304,13 +1307,27 @@ def merge_manifest_decisions(text: str, canonical: dict[str, dict[str, str]]) ->
     return merged, merged != text
 
 
-def write_bytes_atomic(path: Path, payload: bytes) -> None:
+def write_bytes_atomic(path: Path, payload: bytes, *, manifest_base: bytes | None = None) -> None:
     """Replace a file in one step so a failed merge never truncates the manifest."""
+    transaction = SYNC_TRANSACTION.get()
+    if transaction:
+        root = transaction["root"]
+        target = path.parent.resolve() / path.name
+        if target in {root / name for name in (".agent-framework.toml", "AGENTS.md", AI_MEMORY_FILE, HARNESS_RECORD, model_catalog.LOCK_PATH)}:
+            journal_sync_write(root, target, payload)
     handle, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(handle, "wb") as stream:
+            if path.exists():
+                os.fchmod(handle, path.stat().st_mode & 0o7777)
             stream.write(payload)
+        if manifest_base is not None and (path.is_symlink() or not path.is_file() or path.read_bytes() != manifest_base):
+            raise ValueError("manifest changed during update")
+        if transaction:
+            identity = os.stat(temporary)
         os.replace(temporary, path)
+        if transaction:
+            transaction["published"][target] = (identity, hashlib.sha256(payload).hexdigest())
     except BaseException:
         try:
             os.unlink(temporary)
@@ -1338,7 +1355,7 @@ def update_manifest(root: Path) -> bool:
     backup.parent.mkdir(parents=True, exist_ok=True)
     if not backup.exists():
         backup.write_bytes(original)
-    write_bytes_atomic(path, merged.encode("utf-8"))
+    write_bytes_atomic(path, merged.encode("utf-8"), manifest_base=original)
     parse_toml_text(path.read_text(encoding="utf-8"), ".agent-framework.toml")
     return True
 
@@ -1530,7 +1547,7 @@ def ensure_ai_memory_config(root: Path, data: dict, args: argparse.Namespace) ->
         getattr(args, "memory_project", None),
         interactive=not bool(getattr(args, "yes", False)),
     )
-    path.write_text(text, encoding="utf-8")
+    write_bytes_atomic(path, text.encode("utf-8"))
     return "created", source
 
 
@@ -1556,7 +1573,11 @@ def ensure_model_catalog(root: Path, data: dict, args: argparse.Namespace, *, fo
     errors = model_catalog.validate_catalog(value, data["harnesses"])
     if errors:
         fail(missing_provider_models_error(root, data["harnesses"], value, data.get("provider")) or "; ".join(errors))
-    model_catalog.write_catalog(root, value)
+    if SYNC_TRANSACTION.get():
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        write_bytes_atomic(lock, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    else:
+        model_catalog.write_catalog(root, value)
     return "refreshed" if force or refresh else "created", value
 
 
@@ -1604,7 +1625,7 @@ def persist_orchestrator_model(root: Path, model: str) -> None:
     updated = replace_manifest_value(normalized, "orchestrator_model", json.dumps(model))
     payload = updated.replace("\n", eol).encode("utf-8")
     if payload != original:
-        write_bytes_atomic(path, payload)
+        write_bytes_atomic(path, payload, manifest_base=original)
 
 
 def preflight_reinstall_catalog(
@@ -1698,7 +1719,7 @@ def sync_agents(root: Path, backup: bool, *, force: bool = False) -> bool:
                 backup_path.write_text(original, encoding="utf-8")
         updated = (original.rstrip() + "\n\n" if original.strip() else "") + block + "\n"
     if updated != original:
-        path.write_text(updated, encoding="utf-8")
+        write_bytes_atomic(path, updated.encode("utf-8"))
         return True
     return False
 
@@ -1826,8 +1847,9 @@ def sync_opencode_commands(root: Path, data: dict, backup: bool, *, force: bool 
                 fail(f"refusing to replace unmanaged OpenCode command: {target}")
             backup_once(root, target, f"opencode-{workflow}.md.before-agent-framework")
         if current != expected:
+            journal_sync_write(root, target, expected.encode("utf-8"))
             commands.mkdir(parents=True, exist_ok=True)
-            target.write_text(expected, encoding="utf-8")
+            write_bytes_atomic(target, expected.encode("utf-8"))
             changed.append(workflow)
         record[target_relative] = hashlib.sha256(expected.encode("utf-8")).hexdigest()
     status_target = commands / "status.md"
@@ -1840,12 +1862,13 @@ def sync_opencode_commands(root: Path, data: dict, backup: bool, *, force: bool 
             fail(f"refusing to replace unmanaged OpenCode command: {status_target}")
         backup_once(root, status_target, "opencode-status.md.before-agent-framework")
     if status_current != status_expected:
+        journal_sync_write(root, status_target, status_expected.encode("utf-8"))
         commands.mkdir(parents=True, exist_ok=True)
-        status_target.write_text(status_expected, encoding="utf-8")
+        write_bytes_atomic(status_target, status_expected.encode("utf-8"))
         changed.append("status")
     record[status_relative] = hashlib.sha256(status_expected.encode("utf-8")).hexdigest()
     record_path.parent.mkdir(parents=True, exist_ok=True)
-    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_bytes_atomic(record_path, (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     return changed
 
 
@@ -1883,7 +1906,16 @@ def ensure_no_retained_recovery(parent: Path) -> None:
         )
 
 
+def ensure_no_interrupted_sync(parent: Path) -> None:
+    retained = sorted(parent.glob(".aef-transaction-*"))
+    if retained:
+        fail("INTERRUPTED_SYNC: preserved transaction requires recovery: "
+             + ", ".join(str(path) for path in retained))
+
+
 def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
+    transaction = SYNC_TRANSACTION.get()
+    coordinated = transaction is not None and transaction["root"] == root.resolve()
     destination = root / MANAGED_REL
     parent = destination.parent
     parent.mkdir(parents=True, exist_ok=True)
@@ -1920,13 +1952,13 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
             and isinstance(current_metadata.get("framework_version"), str)
             and isinstance(current_metadata.get("content_sha256"), str)
         )
-        for relative, current_digest in current_inventory.items():
+        for relative in current_inventory:
             expected_digest_for_path = expected_inventory.get(relative)
             if (
                 expected_digest_for_path is not None
-                and current_digest != expected_digest_for_path
                 and relative not in previous_inventory
                 and not legacy_managed
+                and not force
             ):
                 fail(
                     f"refusing to overwrite unmanaged managed-tree extension: "
@@ -1945,23 +1977,6 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
                     f"LEGACY_MIGRATION_BACKUP: {migration.relative_to(root)}",
                     file=sys.stderr,
                 )
-        # Files outside the framework asset set are project extensions. Carry
-        # them into the replacement tree instead of losing them on sync.
-        if destination.is_dir():
-            for source in destination.rglob("*"):
-                relative = source.relative_to(destination)
-                if is_generated_runtime(relative):
-                    continue
-                target = temp / relative
-                if target.exists() or target.is_symlink():
-                    continue
-                if source.is_dir() and not source.is_symlink():
-                    shutil.copytree(source, target, symlinks=True)
-                elif source.is_symlink():
-                    target.symlink_to(os.readlink(source))
-                else:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source, target)
         if destination.is_dir() and (destination / "metadata.toml").is_file():
             if (
                 current_metadata.get("framework_version") == VERSION
@@ -1981,6 +1996,15 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
             encoding="utf-8",
         )
         previous = parent / ".agent-engineering-framework.previous"
+        staged_assets = {}
+        for relative in sorted(set(previous_inventory) | set(expected_inventory) | {"metadata.toml"}):
+            intended = temp / relative
+            if coordinated:
+                payload = intended.read_bytes() if intended.is_file() and not intended.is_symlink() else None
+                journal_sync_write(root, destination / relative, payload)
+                staged_assets[transaction["root"] / MANAGED_REL / relative] = (
+                    (intended.stat(), hashlib.sha256(payload).hexdigest()) if payload is not None else None
+                )
         previous_stash = Path(raw_temp) / "previous"
         had_previous = previous.exists()
         if previous.exists():
@@ -1995,8 +2019,50 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
                 else:
                     os.replace(destination, previous)
                     rotated = True
+                    if coordinated:
+                        transaction["assets"] = {"before": previous.resolve(), "published": False,
+                                                 "image": recovery_inventory(previous)}
+                    # Ownership was checked before staging. Validate again
+                    # against the live tree actually rotated before discarding
+                    # any path newly claimed by this framework version.
+                    for relative in expected_inventory:
+                        if relative in previous_inventory or force:
+                            continue
+                        source = previous / relative
+                        symlink_parent = any(parent.is_symlink() for parent in source.parents if previous in parent.parents)
+                        if symlink_parent or source.exists() or source.is_symlink():
+                            if (legacy_managed and not symlink_parent and not source.is_symlink()
+                                    and source.is_file() and hashlib.sha256(source.read_bytes()).hexdigest() == current_inventory.get(relative)):
+                                continue
+                            raise ValueError("late unmanaged managed-tree collision: " + relative)
+                    # Read extensions from the tree actually rotated, rather
+                    # than an earlier staging copy that may already be stale.
+                    for source in previous.rglob("*"):
+                        relative = source.relative_to(previous)
+                        if (is_generated_runtime(relative) or relative.as_posix() in expected_inventory
+                                or relative.as_posix() in previous_inventory or relative == Path("metadata.toml")):
+                            continue
+                        target = temp / relative
+                        if source.is_dir() and not source.is_symlink():
+                            target.mkdir(parents=True, exist_ok=True)
+                        else:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            if target.exists() or target.is_symlink():
+                                raise ValueError("extension collides with staged framework path")
+                            if source.is_symlink():
+                                target.symlink_to(os.readlink(source))
+                            else:
+                                shutil.copy2(source, target)
             os.replace(temp, destination)
+            if coordinated:
+                transaction["published"].update(staged_assets)
+                if rotated:
+                    transaction["assets"]["published"] = True
         except BaseException as error:
+            if coordinated:
+                # Only command_sync restores assets and configuration. The
+                # rotated tree stays authoritative until that decision ends.
+                raise
             # A failed second replace must not strand the consumer without its
             # managed tree. Copy rather than move so the recovery backup stays.
             restore_error: BaseException | None = None
@@ -2016,7 +2082,7 @@ def copy_assets(root: Path, profile: str, *, force: bool = False) -> None:
                     file=sys.stderr,
                 )
             raise
-        if previous.exists():
+        if previous.exists() and not coordinated:
             shutil.rmtree(previous)
         if previous_stash.exists():
             shutil.rmtree(previous_stash)
@@ -2385,6 +2451,7 @@ def command_init(args: argparse.Namespace) -> None:
     if not root.is_dir():
         fail(f"not a repository directory: {root}")
     with consumer_sync_lock(root):
+        ensure_no_interrupted_sync((root / MANAGED_REL).parent)
         ensure_no_retained_recovery((root / MANAGED_REL).parent)
         _command_init_locked(args, root)
 
@@ -2601,41 +2668,160 @@ def snapshot_sync_paths(root: Path, snapshot: Path, data: dict) -> dict[str, str
     return inventory
 
 
-def restore_sync_snapshot(root: Path, snapshot: Path, inventory: dict[str, str]) -> None:
-    for relative in sorted(
-        inventory, key=lambda value: (len(Path(value).parts), value), reverse=True
-    ):
-        remove_path(root / relative)
-    for relative, kind in inventory.items():
-        if kind == "missing":
-            continue
-        source = snapshot / relative
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if kind == "directory":
-            shutil.copytree(source, target, symlinks=True)
-        elif source.is_symlink():
-            target.symlink_to(os.readlink(source))
+def journal_sync_write(root: Path, target: Path, expected: bytes | None) -> None:
+    """Persist intended leaf bytes before a transaction mutates the installation."""
+    transaction = SYNC_TRANSACTION.get()
+    if transaction is None or transaction["root"] != root.resolve():
+        return
+    snapshot, inventory = transaction["snapshot"], transaction["inventory"]
+    relative = target.relative_to(root).as_posix()
+    if ".." in Path(relative).parts or not any(relative == key or relative.startswith(key + "/")
+               for key in inventory):
+        raise ValueError("sync write outside transaction snapshot: " + relative)
+    path = snapshot / ".sync-write-intents.json"
+    journal = json.loads(path.read_text()) if path.exists() else {}
+    if relative not in journal:
+        before = snapshot / ".sync-before" / relative
+        if (any(parent.is_symlink() for parent in target.parents if root in parent.parents)
+                or target.is_symlink() or target.exists() and not target.is_file()):
+            raise ValueError("sync leaf has incompatible pre-write type: " + relative)
+        if target.exists():
+            before.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, before)
+            if before.read_bytes() != target.read_bytes():
+                raise ValueError("pre-write image changed during capture: " + relative)
+    digests = journal.setdefault(relative, [])
+    digest = hashlib.sha256(expected).hexdigest() if expected is not None else None
+    if digest not in digests:
+        digests.append(digest)
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(journal, handle, sort_keys=True)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def recovery_inventory(root: Path) -> dict:
+    """Verify recovery images without following extension symlinks."""
+    result = {}
+    for path in [root, *root.rglob("*")]:
+        key = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            result[key] = ("symlink", os.readlink(path))
+        elif path.is_file():
+            result[key] = ("file", hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mode & 0o7777)
+        elif path.is_dir():
+            result[key] = ("directory", path.stat().st_mode & 0o7777)
         else:
+            raise ValueError("unsupported recovery entry: " + key)
+    return result
+
+
+def verify_asset_before(transaction: dict) -> None:
+    assets = transaction.get("assets")
+    if assets and recovery_inventory(assets["before"]) != assets["image"]:
+        raise ValueError("rotated before-image changed concurrently; retaining both recovery images")
+
+
+def restore_sync_snapshot(root: Path, snapshot: Path, inventory: dict[str, str]) -> None:
+    rotated = (root / MANAGED_REL).parent / ".agent-engineering-framework.previous"
+    transaction = SYNC_TRANSACTION.get()
+    assets = transaction.get("assets") if transaction and transaction["root"] == root else None
+    if assets:
+        verify_asset_before(transaction)
+    asset_before = None
+    asset_restored = False
+    if rotated.exists() or rotated.is_symlink():
+        if not assets or assets["before"] != rotated or rotated.is_symlink():
+            raise ValueError("rotated tree has no transaction provenance")
+        asset_before = rotated
+        if not assets["published"]:
+            managed = root / MANAGED_REL
+            if managed.exists() or managed.is_symlink():
+                raise ValueError("unpublished asset destination changed; retaining recovery images")
+            before = recovery_inventory(rotated)
+            shutil.copytree(rotated, managed, symlinks=True)
+            if recovery_inventory(managed) != before or recovery_inventory(rotated) != before:
+                raise ValueError("asset recovery verification failed")
+            asset_restored = True
+    journal_path = snapshot / ".sync-write-intents.json"
+    journal = json.loads(journal_path.read_text()) if journal_path.exists() else {}
+    if not isinstance(journal, dict):
+        raise ValueError("invalid sync write journal")
+    # Never resurrect a published tree removed by another writer.
+    managed = root / MANAGED_REL
+    original_managed = snapshot / MANAGED_REL
+    if not managed.exists() and not managed.is_symlink() and original_managed.is_dir():
+        raise ValueError("managed tree removed externally during sync")
+    for relative in sorted(journal):
+        path = Path(relative)
+        if path.is_absolute() or ".." in path.parts or not any(
+            relative == key or relative.startswith(key + "/") for key in inventory
+        ):
+            raise ValueError("rollback path outside transaction snapshot")
+        target, source = root / path, snapshot / ".sync-before" / path
+        if path.is_relative_to(MANAGED_REL) and asset_before is not None:
+            if asset_restored:
+                continue
+            # Existence in the actual before-image proves provenance, even
+            # when a late unowned extension matches the incoming asset bytes.
+            source = asset_before / path.relative_to(MANAGED_REL)
+        if any(parent.is_symlink() for parent in target.parents if parent != root and root in parent.parents):
+            raise ValueError("rollback refuses symlink parent")
+        if source.is_symlink() or source.exists() and not source.is_file():
+            raise ValueError("rollback snapshot owned path has incompatible type")
+        # Intent is not proof of publication. A successful rename binds the
+        # exact staged file to this transaction, including same-byte collisions.
+        published = transaction["published"]
+        if target not in published:
+            if not target.is_symlink() and (
+                (not target.exists() and not source.exists()) or
+                (target.is_file() and source.is_file() and target.read_bytes() == source.read_bytes())
+            ):
+                continue
+            raise ValueError("rollback preserves externally modified unpublished path: " + relative)
+        expected = published[target]
+        if expected is None:
+            if target.exists() or target.is_symlink():
+                raise ValueError("rollback preserves externally recreated path: " + relative)
+        elif (target.is_symlink() or not target.is_file()
+              or not os.path.samestat(expected[0], target.stat())
+              or hashlib.sha256(target.read_bytes()).hexdigest() != expected[1]):
+            raise ValueError("rollback preserves externally modified owned path: " + relative)
+        if source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
+            if target.read_bytes() != source.read_bytes() or target.stat().st_mode & 0o7777 != source.stat().st_mode & 0o7777:
+                raise ValueError("leaf recovery verification failed")
+        else:
+            target.unlink(missing_ok=True)
 
 
 def command_sync(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     parent = (root / MANAGED_REL).parent
     with consumer_sync_lock(root):
+        ensure_no_interrupted_sync(parent)
         ensure_no_retained_recovery(parent)
         data = parse_manifest(root)
         raw = tempfile.mkdtemp(dir=parent, prefix=".aef-transaction-")
         snapshot = Path(raw)
         cleanup_snapshot = True
+        token = None
         try:
             inventory = snapshot_sync_paths(root, snapshot, data)
+            transaction = {"root": root, "snapshot": snapshot, "inventory": inventory, "published": {}}
+            token = SYNC_TRANSACTION.set(transaction)
             try:
                 _perform_sync(args)
+                verify_asset_before(transaction)
             except BaseException:
                 try:
                     restore_sync_snapshot(root, snapshot, inventory)
+                    verify_asset_before(transaction)
+                    if transaction.get("assets"):
+                        remove_path(transaction["assets"]["before"])
                 except BaseException as restore_error:
                     retained = parent / ".agent-engineering-framework.previous"
                     if retained.exists() or retained.is_symlink():
@@ -2652,14 +2838,14 @@ def command_sync(args: argparse.Namespace) -> None:
                         file=sys.stderr,
                     )
                     raise
-                # A verified restore makes an asset-level rotation backup
-                # redundant, so it must not block the next sync forever.
-                previous = parent / ".agent-engineering-framework.previous"
-                if previous.exists() or previous.is_symlink():
-                    remove_path(previous)
                 print(f"SYNC_ROLLBACK: restored {root}", file=sys.stderr)
                 raise
+            else:
+                if transaction.get("assets"):
+                    remove_path(transaction["assets"]["before"])
         finally:
+            if token is not None:
+                SYNC_TRANSACTION.reset(token)
             if cleanup_snapshot and snapshot.exists():
                 shutil.rmtree(snapshot, ignore_errors=True)
 
@@ -2700,6 +2886,8 @@ def _perform_sync(args: argparse.Namespace) -> None:
     print(f"AGENTS: {'updated' if changed else 'unchanged'}")
     print(f"HARNESS_ADAPTERS: {len(adapters)} updated")
     print(f"OPENCODE_COMMANDS: {','.join(commands) if commands else 'unchanged'}")
+    if "opencode" in data["harnesses"]:
+        print("OPENCODE_RELOAD: V1: restart session; V2: reload configuration or restart. Existing sessions keep their loaded configuration.")
 
 
 def iter_route_candidates(mapping: dict) -> list[tuple[str, str, dict]]:

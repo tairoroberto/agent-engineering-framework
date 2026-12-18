@@ -89,11 +89,47 @@ Each consumer serializes `init` and `sync` with a POSIX lock on
 `.agent-managed/runtime/sync.lock`; contention fails closed instead of racing
 the shared backup and rollback state. The whole transaction snapshots every
 sync-owned path (agent file, OpenCode commands, harness adapters and ledger,
-manifest, catalog and `.ai-memory.toml`) before writing. If any later step
-fails, all of those paths are restored and the rollback is reported. If
+manifest, catalog and `.ai-memory.toml`) before writing. Intended harness and
+managed-asset leaf writes are journaled before mutation, independently of
+ownership-ledger publication. If any later step fails, those transaction-owned
+leaves and configuration files are restored and the rollback is reported.
+Configuration publications use the same first-write journal: untouched files
+are left alone, and divergent live edits retain recovery evidence instead of
+being overwritten. Equal bytes never authorize claiming a nonlegacy project
+extension at an incoming framework path; sync refuses that collision.
+Explicit `init --force` retains its existing backed-up repair authority; ordinary
+sync never enables that override.
+Harness leaves are published with atomic replacement, so an interrupted write
+cannot truncate the previous adapter or command; existing permission bits are
+preserved. Newly claimed paths are checked again for extension collisions in
+the rotated tree. Extensions are carried from
+the tree actually rotated, preserving changes made during framework staging.
+Shared directories stay in place: concurrent project-extension edits, creations
+and deletions are preserved, including inside the managed asset tree. An owned
+leaf changed externally retains its current bytes and blocks automatic recovery.
+Adapters outside the transaction snapshot are not rollback targets. If
 restoration also fails, the transaction snapshot is retained as an explicitly
 reported recovery backup. A retained recovery backup blocks later syncs until
 it is restored or removed, so a double fault can never be silently discarded.
+One sync coordinator retains the actual rotated tree through all later writes.
+It uses that tree for asset before-images and the transaction snapshot for
+configuration. Recovery before asset publication copies and verifies the entire
+rotated image; recovery after publication restores only journaled leaves,
+preserving concurrent extension changes. A failed or partial restore retains
+both backups and blocks later syncs. Successful verified rollback restores the
+manifest too before releasing the rotated backup.
+An orphan `.aef-transaction-*` snapshot also blocks the next `init` or `sync`
+until its interrupted installation has been recovered.
+
+## Concurrent sync edits
+
+The coordinator keeps the rotated tree and first-write snapshots until commit
+or verified recovery. Only successful renames establish publication. Rollback
+checks the staged file identity and digest before restoring a leaf. External
+deletion, replacement or edits stop recovery and preserve backups for inspection.
+Manifest updates recheck the original bytes immediately before replacement.
+These checks detect conflicting edits but cannot lock out editors that ignore
+the consumer lock between a check and its filesystem operation.
 
 ## Checkpoints
 

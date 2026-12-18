@@ -74,6 +74,34 @@ class GateExecutionTests(unittest.TestCase):
             lines.append(f"{key} = {encoded}")
         manifest.write_text("\n".join(lines) + "\n")
 
+    def test_shared_evidence_and_gate_invalidation(self):
+        from state import execution
+        self.configure()
+
+        def run():
+            return execution.run_gate(self.root, "example", "T1", "check")["id"]
+
+        first = run()
+        state_tool.command_developer_close("example", "T1", ["--require", "focused-tests", "--scope", "source.txt"])
+        for role in ("developer", "reviewer", "qa"):
+            capsule = activity.current_context_capsule(self.root, {"target": "T1"}, role)
+            self.assertEqual(capsule["developerClosure"]["gateIds"], [first])
+            self.assertEqual(run(), first)
+        self.assertEqual(len(state_tool.load("example")["gates"]), 1)
+        (self.root / "source.txt").write_text("new version")
+        ids = [first, run()]
+        self.configure(timeout=6)
+        ids.append(run())
+        with patch.dict(os.environ, {"LANG": "C"}):
+            with patch.dict(os.environ, {"LANG": "en_US.UTF-8"}):
+                en = run()
+            c = run()
+        self.assertNotEqual(en, c)
+        (self.root / "extra.txt").write_text("new scope")
+        self.configure(timeout=6, scope=["source.txt", "extra.txt"])
+        ids.append(run())
+        self.assertEqual(len(set(ids)), 4)
+
     def test_record_explicit_operational_counts(self):
         from state import activity
         counts = {"humanInterventions": 1, "resumptions": 2, "conflicts": 0}

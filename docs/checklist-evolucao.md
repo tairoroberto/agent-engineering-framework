@@ -39,7 +39,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 ## P2 — Simplificar a execução e validar recuperação
 
 - [ ] P2.1 — Reduzir contexto repetido entre etapas. Comparar cápsulas mínimas e completas sem perder requisitos, decisões ou evidências.
-- [ ] P2.2 — Demonstrar reutilização de testes inalterados por Developer, Reviewer e QA. Confirmar nova execução quando código, configuração, ambiente ou escopo mudarem.
+- [x] P2.2 — Em 18/12/2026, [teste de integração em consumidor temporário](../tests/test_reliability.py) com execução local isolada. Developer, Reviewer e QA receberam o mesmo recibo de PASS nas três cápsulas. Três consultas idênticas preservaram um único gate. Código, timeout configurado, ambiente e escopo alterados produziram novos recibos. Sem chamadas de modelo neste teste.
 - [ ] P2.3 — Validar autocorreção real de uma falha e parada em falha persistente, respeitando o limite de três tentativas e a interrupção antecipada sem progresso.
 - [ ] P2.4 — Interromper e reiniciar a execução. Comprovar retomada após compactação e troca de CLI sem perder aceite, decisões ou trabalho pendente. Avaliar Headroom apenas se reduzir custo mensurável.
 - [ ] P2.5 — Simular indisponibilidade controlada e comprovar retomada por modelo autorizado, sem repetir o modelo falho ou relaxar a revisão.

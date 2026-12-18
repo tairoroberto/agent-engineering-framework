@@ -59,6 +59,7 @@ GATE_KINDS = {
     "format", "static-analysis", "lint", "focused-tests", "required-tests", "build",
 }
 GATE_ROLES = {"developer", "qa", "human"}
+CRITERION_RE = re.compile(r"ac-[0-9]{1,8}")
 TEST_GATE_KINDS = {"focused-tests", "required-tests"}
 EXTERNAL_GATE_CLASSIFICATIONS = {
     "EXTERNAL_DIRTY_WORKTREE", "PROVIDER_UNAVAILABLE", "TOOL_UNAVAILABLE",
@@ -420,6 +421,10 @@ def track_task_evidence(state: dict[str, Any], previous: dict[str, Any]) -> None
         work_status = task.get("status") in {"implementing", "fixing", "escalated"}
         failure = task.get("status") == "blocked" and task.get("blockReason") != "dependency"
         reopened = (work_status or failure or (task.get("status") == "pending" and old.get("status") == "passed")) and task.get("status") != old.get("status")
+        if not old and WORK_ITEM_RE.fullmatch(task_id):
+            increment_metric(state, task_id, "reopenings", 0)
+        elif old.get("status") == "passed" and task.get("status") != "passed":
+            increment_metric(state, task_id, "reopenings")
         if changed or reopened:
             task["evidenceSince"] = now()
         elif "evidenceSince" in old:
@@ -1397,6 +1402,8 @@ def command_developer_close(feature: str, task_id: str, details: list[str]) -> N
         "status": "VERIFIED",
         "sourceFingerprint": source,
         "requiredGates": required,
+        "requiredCriteria": sorted({c for c in task.get("requiredVerification", [])
+                                    if isinstance(c, str) and CRITERION_RE.fullmatch(c)}),
         "gateIds": gate_ids,
         "scope": normalized,
         "knownFailures": [],

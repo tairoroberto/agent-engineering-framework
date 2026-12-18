@@ -84,8 +84,12 @@ class GateExecutionTests(unittest.TestCase):
 
     def test_rel02_pass_is_measured_in_existing_ledger(self):
         from state import execution
-        self.configure()
+        self.configure(criteria=["personal text"])
+        with self.assertRaisesRegex(ValueError, "criteria"):
+            execution.gate_configuration(self.root, "check")
+        self.configure(criteria=["ac-1", "ac-2"])
         result = execution.run_gate(self.root, "example", "T1", "check")
+        self.assertEqual(["ac-1", "ac-2"], result["criteria"])
         self.assertEqual("PASS", result["result"])
         self.assertEqual(0, result["exitCode"])
         self.assertGreaterEqual(result["durationMs"], 0)
@@ -93,6 +97,11 @@ class GateExecutionTests(unittest.TestCase):
         self.assertEqual(result, saved["gates"][result["id"]])
         self.assertEqual(40, len(result["commit"]))
         self.assertEqual("isolated-local", result["environment"])
+        saved["tasks"]["T1"]["requiredVerification"] = ["ac-1", "ac-2", "focused-tests"]
+        state_tool.save("example", saved)
+        state_tool.command_developer_close("example", "T1", ["--require", "focused-tests", "--scope", "source.txt"])
+        saved = state_tool.load("example")
+        self.assertEqual(["ac-1", "ac-2"], saved["tasks"]["T1"]["convergence"]["developerClosure"]["requiredCriteria"])
 
     def test_rel02_failure_and_timeout_are_not_pass(self):
         from state import execution

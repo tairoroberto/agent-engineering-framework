@@ -131,3 +131,39 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertIsNone(deliveries()['a/T1']['firstReviewPassed'])
         closure['gateIds'] = ['missing']
         self.assertEqual(deliveries(), {})
+
+    def test_observed_quality_excludes_unrelated_and_inconclusive_results(self):
+        state_tool = routing.state_tool
+        task = dict(status='passed', requiredVerification=['ac-1','ac-2','ac-1','focused-tests'])
+        state = dict(schemaVersion=2, tasks={'T1':task}, gates={})
+        state_tool.track_task_evidence(state, {})
+        self.assertEqual(state['metrics']['tasks']['T1']['reopenings'], 0)
+        for status in ('implementing', 'fixing', 'passed'):
+            previous = json.loads(json.dumps(state))
+            task['status'] = status
+            state_tool.track_task_evidence(state, previous)
+        self.assertEqual(state['metrics']['tasks']['T1']['reopenings'], 1)
+        end = state_tool.evidence_time('2026-12-18T11:00:00+00:00')
+        def gate(i, code, **changes):
+            item = dict(task='T1', kind='focused-tests', role='developer', outcome='EXITED',
+                        exitCode=code, result='PASS' if code == 0 else 'FAIL',
+                        configurationFingerprint='a'*64, sourceFingerprint=str(i)*64,
+                        at=f'2026-12-18T10:00:0{i}+00:00', criteria=['ac-1','ac-9'])
+            state['gates'][str(i)] = {**item, **changes}
+        gate(1, 0)
+        gate(2, 1, configurationFingerprint='b'*64)
+        gate(3, 1, outcome='TIMEOUT')
+        gate(4, 1, task='T2')
+        gate(5, 1)
+        gate(6, 1)
+        gate(7, 0)
+        gate(8, 1, at='2026-12-18T12:00:00+00:00')
+        task['convergence'] = {'developerClosure':{'requiredCriteria':['ac-1','ac-2']}}
+        task['requiredVerification'].append('ac-3')
+        gate(9, 1, sourceFingerprint='7'*64)
+        result = activity.measured_test_quality(state, 'T1', {'7'}, end)
+        self.assertEqual((result['testRegressions'], result['passingBaselines']), (1, 1))
+        self.assertEqual((result['verifiedCriteria'], result['requiredCriteria']), (1, 2))
+        state['gates']['7']['result'] = 'SKIP'
+        self.assertEqual(activity.measured_test_quality(state,'T1',{'7'},end)['verifiedCriteria'], 0)
+        self.assertNotIn('ac-9', json.dumps(result))

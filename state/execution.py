@@ -127,6 +127,10 @@ def gate_configuration(root: Path, name: str) -> tuple[dict, dict[str, str], Pat
         raise ValueError("gate argv must be a non-empty string array")
     if settings.get("kind") not in state_tool.GATE_KINDS:
         raise ValueError("invalid gate kind")
+    criteria = settings.get("criteria", [])
+    if not isinstance(criteria, list) or any(
+            not isinstance(c, str) or not state_tool.CRITERION_RE.fullmatch(c) for c in criteria):
+        raise ValueError("gate criteria must be an array of ac-<number> identifiers")
     timeout = settings.get("timeout", 120)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 3600:
         raise ValueError("gate timeout must be 0..3600 seconds")
@@ -259,6 +263,8 @@ def run_gate(root: Path, feature: str, task_id: str, name: str) -> dict:
                     "environment": "isolated-local", "network": "denied",
                     "manifestFingerprint": manifest_before,
                     "configurationFingerprint": configuration, "outcome": outcome, **source_identity}
+        if settings.get("criteria"):
+            metadata["criteria"] = settings["criteria"]
         state_tool.command_gate(feature, gate_id, result, details,
                                 execution_source=before, execution_metadata=metadata)
         return state_tool.load(feature)["gates"][gate_id]

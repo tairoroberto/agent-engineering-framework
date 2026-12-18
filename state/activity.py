@@ -1853,6 +1853,38 @@ def processed_tokens(event: dict) -> int | None:
     return None
 
 
+def measured_test_quality(state: dict, task_id: str, ids: set, accepted: datetime) -> dict:
+    """Compare measured test exits only within the same configuration."""
+    tool = routing.state_tool
+    closure = state["tasks"][task_id]["convergence"]["developerClosure"]
+    required = {c for c in closure.get("requiredCriteria", [])
+                if isinstance(c, str) and tool.CRITERION_RE.fullmatch(c)}
+    verified, samples = set(), []
+    for key, gate in state["gates"].items():
+        if (not isinstance(gate, dict) or gate.get("task") != task_id or gate.get("role") != "developer"
+                or gate.get("kind") not in tool.TEST_GATE_KINDS or gate.get("outcome") != "EXITED"):
+            continue
+        at = tool.evidence_time(gate.get("at"))
+        config, source, code = (gate.get(k) for k in ("configurationFingerprint", "sourceFingerprint", "exitCode"))
+        if (not at or at > accepted or type(code) is not int or code < 0
+                or not all(isinstance(v, str) and tool.FINGERPRINT_RE.fullmatch(v) for v in (config, source))
+                or gate.get("result") != ("PASS" if code == 0 else "FAIL")):
+            continue
+        samples.append((at, config, source, code))
+        if key in ids and code == 0 and isinstance(gate.get("criteria"), list):
+            verified.update(c for c in gate["criteria"] if isinstance(c, str) and c in required)
+    prior = {}
+    baselines = failures = 0
+    for _, config, source, code in sorted(samples, key=lambda item: item[0]):
+        previous = prior.get(config)
+        if previous and previous[0] != source and previous[1] == 0:
+            baselines += 1
+            failures += int(code != 0)
+        prior[config] = (source, code)
+    return {"testRegressions": failures if baselines else None, "passingBaselines": baselines,
+            "verifiedCriteria": len(verified) if required else None, "requiredCriteria": len(required) or None}
+
+
 def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | None:
     """Attribute attempts to the latest recorded acceptance, never to DONE alone."""
     task = state["tasks"][task_id]
@@ -1916,6 +1948,7 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
     if all(starts) and max(starts) <= accepted:
         elapsed = round((accepted - min(starts)).total_seconds() * 1000)
     counters = state.get("metrics", {}).get("tasks", {}).get(task_id, {})
+    reopened = counters.get("reopenings")
     rounds = counters.get("reviewRounds")
     fixes = counters.get("fixRounds", 0 if rounds == 1 else None)
     reviewed = not direct and type(rounds) is int and rounds > 0
@@ -1926,6 +1959,8 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
         verified = len(set(required) & passed) + int(not direct)
         checks = len(set(required)) + int(not direct)
     return {"sourceFingerprint": fingerprint, "acceptedAt": end, "runs": len(attempts),
+            **measured_test_quality(state, task_id, ids, accepted),
+            "reopenings": reopened if type(reopened) is int and reopened >= 0 else None,
             "firstReviewPassed": rounds == 1 if reviewed else None,
             "fixRounds": fixes if reviewed and type(fixes) is int and 0 <= fixes < rounds else None,
             "verifiedChecks": verified, "requiredChecks": checks,

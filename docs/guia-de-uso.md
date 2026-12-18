@@ -744,6 +744,25 @@ comprova uma classe. SKIP permanece no denominador. Sem lista de classes,
 ambos os valores ficam nulos. Os números não comprovam automaticamente
 critérios funcionais escritos em linguagem natural.
 
+Para ligar um critério funcional ao teste, inclua identificadores como
+`**Verification**: ac-1, ac-2` na tarefa antes do roteamento e declare
+`criteria = ["ac-1", "ac-2"]` no gate de teste correspondente do manifesto.
+Use `ac-` seguido de um a oito dígitos. O vínculo é opcional. Declare apenas
+o que o teste realmente verifica. O relatório conta cada identificador uma
+vez em `verifiedCriteria / requiredCriteria` quando há saída zero no teste
+vinculado ao fechamento aceito. O fechamento preserva a lista exigida mesmo após novas sincronizações. Sem critérios explícitos no fechamento, ambos ficam nulos.
+
+`reopenings` conta saídas de `passed` até o aceite mais recente. Uma tarefa
+ainda aberta fica fora dos aceites. Para a taxa de reabertura, divida as
+entregas com pelo menos uma reabertura pelas entregas com contador conhecido.
+
+`testRegressions / passingBaselines` compara execuções consecutivas de testes
+da tarefa com a mesma configuração e ambiente, versão de código diferente
+e resultado anterior aprovado. Uma saída positiva após sucesso é um sinal
+de regressão do teste. Pode haver instabilidade ou falha de infraestrutura.
+Timeout, sinal, ferramenta ausente e alterações durante a execução ficam
+fora das comparações. Sem comparação elegível, o numerador fica nulo.
+
 ### Tempo e cobertura por entrega
 
 `elapsedMs` mede do primeiro início registrado até o aceite, incluindo

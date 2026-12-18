@@ -126,3 +126,33 @@ consumer, then integration of these primitives into dispatch/compaction/hooks.
 Audit, spec, tasks and continuation state also exist locally under
 `.specs/features/execution-reliability/`. This repository ignores `.specs/`;
 this tracked-location report preserves the delivery facts outside that directory.
+
+## P0.6 — Reconciliação de 18/12/2026
+
+A referência de código desta conferência é 14dcdd5. O plano histórico
+execution-reliability e o estado da worktree de consolidação de 11/12/2026
+foram consultados em leitura. São uma fotografia anterior às mudanças da
+main. As seis especificações preservadas em docs/specs pertencem a outros
+planos. O repositório fonte continua sem instalação local ou estado recriado.
+
+O encadeamento registrado foi T1 → T2 → T3 → T4 → T5 → T6 e, em paralelo,
+T12 → T13. Os IDs abaixo só identificam tarefas desse plano. Conferimos a
+ancestralidade dos commits citados na main. Uma implementação ou um teste
+recente não substitui o aceite histórico.
+
+| Tarefa e dependência | Evidência atual | Limite de aceite |
+|---|---|---|
+| T1, sem dependência | Limite TLC em [spec_contract.py](../state/spec_contract.py), sem diferença desde 2de44e6. [Testes REL-01](../tests/test_reliability.py). | Aparecia como ready. Faltam comprovação do autor e revisão específica. O T1 de 16404d7 trata de propostas de modelos e não fecha este item. |
+| T2, após T1 | [Gates protegidos e ambiente REL-02](../tests/test_reliability.py). | Bloqueada no plano antigo. Não avançar seu estado sem aceite de T1. |
+| T3, após T2 | [Recuperação e contexto REL-03](../tests/test_reliability.py). | Bloqueada. Retomada nativa ainda precisa de validação em P2.4. |
+| T4, após T3 | [Worktrees e reservas REL-04](../tests/test_reliability_worktrees.py). | Bloqueada. Fluxo paralelo real e conflito continuam em P2.6. |
+| T5, após T4 | Proteção de reentrada em [test_reliability.py](../tests/test_reliability.py). O commit dba262c implementou status operacional. | Bloqueada. O T5 no título desse commit não comprova os hooks do plano. Validar em P2.7. |
+| T6, após T5 | [Checkpoints](../tests/test_checkpoint_pipeline.py) e despacho em 986b894. [Execuções reais P0.1](telemetria-low-low.md). | Bloqueada no histórico. Evidência funcional atual não altera as dependências anteriores. |
+| T12, sem dependência | bfecf7b e [política de arquivos locais](../tests/test_managed_runtime_policy.py). | Passed na fotografia de 11/12. Desde ac435de o próprio repositório também ignora instalações locais. |
+| T13, após T12 | 35afc10, 1d7ef73 e 14dcdd5. [Testes de segurança da sincronização](../tests/test_managed_sync.py). | T12 atendida. T13 continua sem revisão independente aprovada para a implementação atual. Acompanhar em P0.5. |
+
+Para retomar formalmente a cadeia antiga, recuperar evidências originais
+verificáveis ou validar novamente cada fronteira em consumidor isolado.
+Não atribuir modelos por inferência nem transferir o aceite do experimento
+clamp/T1 para execution-reliability/T1. Prosseguir pelo
+[checklist atual](checklist-evolucao.md) sem reabrir tarefas por coincidência de IDs.

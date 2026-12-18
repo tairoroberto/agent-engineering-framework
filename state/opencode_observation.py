@@ -118,7 +118,8 @@ def observe_export(data: dict[str, Any]) -> dict[str, Any]:
     return {**summary, **observed_tokens(info.get("tokens"))}
 
 
-def native_usage(root: Path, database: Path | None, session: str, started: int) -> dict:
+def native_usage(root: Path, database: Path | None, session: str, started: int, *,
+                 agent: str | None = None, message: str | None = None, reply: str = "") -> dict:
     """OpenCode v2 may omit the last step_finish. Read counters only."""
     if not re.fullmatch(r"ses_[a-zA-Z0-9_-]{10,100}", session):
         return {}
@@ -133,16 +134,36 @@ def native_usage(root: Path, database: Path | None, session: str, started: int) 
                 "FROM session_v2 WHERE id=? AND directory=? AND time_busy IS NULL "
                 "AND ? BETWEEN time_created AND time_idle",
                 (session, str(root.resolve()), started)).fetchone()
+            identity = {}
+            if row and agent and isinstance(message, str) and message and reply:
+                # Only the final assistant message qualifies. A model chosen
+                # in session settings does not prove who produced the reply.
+                try:
+                    match = conn.execute("""
+                        SELECT json_extract(m.data,'$.model.providerID'), json_extract(m.data,'$.model.id')
+                        FROM session_message m JOIN session_v2 s ON s.id=m.session_id
+                        WHERE m.session_id=? AND m.id=? AND m.type='assistant'
+                        AND s.idle_outcome='succeeded' AND json_extract(m.data,'$.agent')=?
+                        AND json_extract(m.data,'$.finish')='stop'
+                        AND m.seq=(SELECT max(seq) FROM session_message WHERE session_id=s.id AND type='assistant')
+                        AND EXISTS (SELECT 1 FROM json_each(m.data,'$.content') part
+                                    WHERE json_extract(part.value,'$.type')='text'
+                                    AND trim(json_extract(part.value,'$.text'))=trim(?))
+                    """, (session, message, agent, reply)).fetchone()
+                    if match and all(isinstance(x, str) and x for x in match):
+                        identity = {"effectiveModel": "/".join(match)}
+                except sqlite3.Error:
+                    pass  # Older schemas can still supply usage.
     except (OSError, sqlite3.Error, OverflowError):
         return {}
     if not row or any(type(n) is not int or n < 0 for n in row):
         return {}
-    return {"observedInputTokens": row[0], "observedOutputTokens": row[1],
+    return {**identity, "observedInputTokens": row[0], "observedOutputTokens": row[1],
             "observedReasoningTokens": row[2], "observedCacheReadTokens": row[3],
             "observedCacheWriteTokens": row[4], "usageSource": "opencode-session-v2"}
 
 
-def observe_output(output: str, *, root: Path | None = None, database: Path | None = None) -> tuple[dict[str, Any] | None, str]:
+def observe_output(output: str, *, root: Path | None = None, database: Path | None = None, agent: str | None = None) -> tuple[dict[str, Any] | None, str]:
     parts: list[dict[str, Any]] = []
     started_at = None
     usage: dict[str, int] = {}
@@ -151,6 +172,7 @@ def observe_output(output: str, *, root: Path | None = None, database: Path | No
     starts = finishes = 0
     seen_steps = set()
     reply = ""
+    message = None
     for line in output.splitlines():
         try:
             event = json.loads(line)
@@ -172,6 +194,7 @@ def observe_output(output: str, *, root: Path | None = None, database: Path | No
             reply = ""
         elif event.get("type") == "text" and isinstance(part.get("text"), str):
             reply = part["text"]
+            message = part.get("messageID") if event.get("sessionID") in sessions else None
         elif event.get("type") == "step_finish":
             step_id = part.get("id")
             if isinstance(step_id, str):
@@ -189,6 +212,7 @@ def observe_output(output: str, *, root: Path | None = None, database: Path | No
     if starts > finishes or len(sessions) > 1:
         usage = {}
     if root and len(sessions) == 1 and type(started_at) is int:
-        usage = native_usage(root, database, sessions.pop(), started_at) or usage
+        usage = native_usage(root, database, sessions.pop(), started_at,
+                             agent=agent, message=message, reply=reply) or usage
     observation = {**summarize(parts, started_at), **usage} if parts or usage or started_at is not None else None
     return observation, reply

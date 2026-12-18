@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P0.2.** Confirmar revisão independente com modelos distintos nas duas CLIs. Conferir disponibilidade antes de aprovar o plano.
+**Próxima entrega — P0.3.** Confirmar rejeição, regressão e novo aceite após defeito controlado.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -19,7 +19,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 ## P0 — Confirmar a entrega de ponta a ponta
 
 - [x] P0.1 — Despachos reais LOW/LOW concluídos nas duas CLIs em 18/12/2026. [Resultados e cobertura parcial do Codex](telemetria-low-low.md)
-- [ ] P0.2 — Executar uma tarefa de risco médio nas duas CLIs. Confirmar modelos elegíveis distintos, revisão independente e bloqueio se o modelo efetivo não puder ser verificado.
+- [x] P0.2 — Em 18/12/2026, Codex e OpenCode concluíram tarefas médias com modelos distintos. [Pareceres, bloqueios e consumo](validacao-revisao-independente.md).
 - [ ] P0.3 — Demonstrar que o Reviewer rejeita uma implementação com suíte verde e defeito conhecido. Corrigir, adicionar regressão e verificar o aceite da nova versão.
 - [x] P0.4 — Em 18/12/2026, alinhadas as instruções dos quatro adaptadores e o [fluxo sem checkpoint](execution-reliability.md#checkpoints). [Teste de geração e bloqueio sem teste](../tests/test_agent_kit.py). Suíte completa com 496 testes aprovados.
 - [ ] P0.5 — Revalidar a T13 com revisão independente da versão atual. Testar alterações concorrentes durante a publicação, interrupção e recuperação com falha dupla. Documentar o limite entre verificar e gravar.

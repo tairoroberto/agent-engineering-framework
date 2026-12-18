@@ -50,7 +50,7 @@ das seis sessões agrupadas nas quatro entregas. O Codex inclui raciocínio na
 saída. O OpenCode informa esse contador separadamente.
 
 Nos três fluxos OpenCode válidos faltou o evento final de contagem. Quando
-disponível, a integração lê somente contadores da tabela local session_v2 em
+disponível, a integração lê os contadores da tabela local session_v2 em
 modo de leitura. A consulta exige uma sessão única, o diretório do consumidor
 e o início da execução dentro do intervalo da sessão finalizada. Se o banco
 ou o esquema não estiver disponível, só etapas completas fornecem totais.

@@ -55,6 +55,21 @@ class DispatchCheckpointTests(unittest.TestCase):
                 result, gate = self.dispatch({'result': 'PASS'}, role=role, dry_run=dry_run)
                 gate.assert_not_called()
 
+    def test_opencode_review_requires_native_identity_and_structured_evidence(self):
+        plan = self.plan()
+        route = next(r for r in plan['roles'] if r['role'] == 'reviewer')
+        report = json.dumps({'verdict':'PASS','findings':[], 'evidence':['answer.py:2']})
+        for model, reply, kind in [(None, report, 'UnverifiedReviewerModel'),
+                                   ('wrong/model', report, 'MODEL_MISMATCH'),
+                                   (route['model'], 'PASS', 'InvalidReviewerReport'),
+                                   (route['model'], report, 'DispatchCompleted')]:
+            with self.subTest(kind=kind), patch.object(activity, 'execution_command', return_value=['fake', 'payload']), patch.object(
+                activity.child_process, 'supervise', return_value=subprocess.CompletedProcess([], 0, json.dumps({'effectiveModel': route['model']}), '')
+            ), patch.object(activity.opencode_observation, 'observe_output', return_value=({'effectiveModel': model}, reply)):
+                result = activity.run_dispatch(self.root, plan['planId'], 'reviewer')
+                self.assertEqual(kind, result['kind'])
+                self.assertEqual(result['result'] == 'DONE', kind == 'DispatchCompleted')
+
     def test_unconfigured_consumer_keeps_existing_behavior(self):
         result, gate = self.dispatch({'result': 'PASS'})
         gate.assert_not_called()

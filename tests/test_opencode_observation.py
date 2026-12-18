@@ -97,3 +97,31 @@ class NativeUsageTests(unittest.TestCase):
         self.assertEqual(info["observedInputTokens"], 10)
         info, _ = observe_output("\n".join([start, finish, start]))
         self.assertNotIn("observedInputTokens", info)
+
+    def test_identity_requires_native_final_message_and_matching_agent(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            db = root / "opencode.db"
+            sid = "ses_abcdef1234567890"
+            msg = {"model": {"providerID": "opencode", "id": "fixture"},
+                   "agent": "reviewer", "finish": "stop",
+                   "content": [{"type": "text", "text": "result"}]}
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE session_v2(id,directory,time_created,time_idle,time_busy,tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write,idle_outcome)")
+                conn.execute("INSERT INTO session_v2 VALUES (?, ?, 1, 10, NULL, 1, 2, 3, 4, 5, 'succeeded')", (sid,str(root)))
+                conn.execute("CREATE TABLE session_message(session_id,id,type,seq,data)")
+                conn.execute("INSERT INTO session_message VALUES (?, 'm1','assistant',1,?)", (sid,json.dumps(msg)))
+                conn.commit()
+            for mid, text, agent, expected in [('m1','result','reviewer','opencode/fixture'),
+                    ('m2','result','reviewer',None), ('m1','forged','reviewer',None),
+                    ('m1','result','developer',None)]:
+                stream = '\n'.join(map(json.dumps, [
+                    dict(type='step_start',sessionID=sid,timestamp=3),
+                    dict(type='text',sessionID=sid,part=dict(messageID=mid,text=text))]))
+                info, _ = observe_output(stream, root=root, database=db, agent=agent)
+                self.assertEqual(info.get('effectiveModel'), expected)
+                self.assertNotIn(sid, json.dumps(info))

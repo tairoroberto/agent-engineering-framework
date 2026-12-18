@@ -943,7 +943,7 @@ def bounded_context_capsule(capsule: dict[str, Any], role: str) -> dict[str, Any
             "mode": "fresh-independent-read-only",
             "roleReference": "agents/reviewer.md",
             "execution": "Inspect the task boundary and acceptance; reuse current gate evidence. Do not implement, edit files, repeat the suite, or write canonical state.",
-            "output": "Return one JSON object with verdict PASS or CHANGES_REQUESTED, findings (severity/file/issue), and evidence references. Do not self-attest model or human identity.",
+            "output": "Return raw JSON only, no Markdown. Keys: verdict (PASS or CHANGES_REQUESTED), findings (array of objects with severity BLOCKER/MAJOR/MINOR, file and issue), evidence (nonempty array of file:line strings). Do not self-attest model or human identity.",
         }
     if role == "developer":
         compact["canonicalStateOwner"] = "orchestrator"
@@ -1349,7 +1349,7 @@ def codex_reviewer_report(output: str) -> str | None:
     return report
 
 
-def validate_codex_review_report(report: str | None) -> None:
+def validate_review_report(report: str | None) -> None:
     try:
         value = json.loads(report or "")
         if not isinstance(value, dict) or value.get("verdict") not in {"PASS", "CHANGES_REQUESTED"}:
@@ -1365,7 +1365,7 @@ def validate_codex_review_report(report: str | None) -> None:
         raise ValueError("INVALID_REVIEWER_REPORT: structured verdict, findings and evidence required") from error
 
 
-def codex_native_model_observation(output: str, root: Path, *, native_home: Path | None = None) -> dict[str, Any] | None:
+def codex_native_model_observation(output: str, root: Path, *, native_home: Path | None = None, reviewer: bool = True) -> dict[str, Any] | None:
     """Correlate native completed-turn metadata without exporting session data."""
     try:
         events = [json.loads(line) for line in output.splitlines() if line.strip()]
@@ -1398,12 +1398,12 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
         if len(matches) != 1:
             return None
         context = matches[0]
-        if context.get("sandbox_policy") != {"type": "read-only"} or Path(context.get("cwd", "")).resolve() != root.resolve():
+        if (reviewer and context.get("sandbox_policy") != {"type": "read-only"}) or Path(context.get("cwd", "")).resolve() != root.resolve():
             return None
         if not isinstance(context.get("model"), str) or not isinstance(context.get("effort"), str):
             return None
         return {"model": context["model"], "reasoningEffort": context["effort"],
-                "sandboxMode": "read-only", "source": "codex-native-completed-turn"}
+                "sandboxMode": context.get("sandbox_policy", {}).get("type"), "source": "codex-native-completed-turn"}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
@@ -1611,7 +1611,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
             completed = None
         failure = classify_availability_failure(output) if completed is not None and completed.returncode else None
         attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
-        observation, reply = opencode_observation.observe_output(completed.stdout, root=root) if completed is not None and route["harness"] == "opencode" else (None, "")
+        observation, reply = opencode_observation.observe_output(completed.stdout, root=root, agent=route["agent"]) if completed is not None and route["harness"] == "opencode" else (None, "")
         if observation is not None:
             attempt["observation"] = observation
         attempts.append(attempt)
@@ -1630,9 +1630,12 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
             return {"schemaVersion": 1, "kind": "WaitingForCapacity", "planId": plan_id, "role": role, "wait": fallback, "attempts": attempts}
         if completed is None or completed.returncode:
             return {"schemaVersion": 1, "kind": "DispatchFailure", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "result": "FAIL"}
-        effective_model = None if role == "reviewer" and route["harness"] == "codex" else reported_effective_model(output)
-        if role == "reviewer" and route["harness"] == "codex":
-            native = codex_native_model_observation(completed.stdout, root)
+        native_review = role == "reviewer" and route["harness"] in {"codex", "opencode"}
+        effective_model = (observation or {}).get("effectiveModel")
+        if not native_review and not effective_model:
+            effective_model = reported_effective_model(output)
+        if role in {"developer", "reviewer"} and route["harness"] == "codex":
+            native = codex_native_model_observation(completed.stdout, root, reviewer=native_review)
             if native is not None:
                 if native["reasoningEffort"] != route["reasoningEffort"] or effective_model and effective_model != native["model"]:
                     return {"kind": "MODEL_MISMATCH", "result": "FAIL", "planId": plan_id, "role": role}
@@ -1650,9 +1653,10 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         checkpoint_passed = task_checkpoint is None or task_checkpoint.get("result") == "PASS"
         dispatch_result = "DONE" if checkpoint_passed else "FAIL" if task_checkpoint.get("result") == "FAIL" else "BLOCKED"
         review_kind = None
-        if role == "reviewer" and route["harness"] == "codex":
+        if native_review:
+            report = codex_reviewer_report(completed.stdout) if route["harness"] == "codex" else reply
             try:
-                validate_codex_review_report(codex_reviewer_report(completed.stdout))
+                validate_review_report(report)
             except ValueError:
                 dispatch_result, review_kind = "FAIL", "InvalidReviewerReport"
             else:
@@ -1668,8 +1672,8 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if wait_path.exists():
             wait_path.unlink()
         result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model, "receipt": receipt, "result": "DONE"}
-        if role == "reviewer" and route["harness"] == "codex":
-            result["reviewerReport"] = codex_reviewer_report(completed.stdout)
+        if native_review:
+            result["reviewerReport"] = report
             result["result"] = dispatch_result
             if review_kind:
                 result["kind"] = review_kind

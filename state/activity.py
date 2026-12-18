@@ -379,10 +379,10 @@ def estimate_for(root: Path, harness: str, model: str, model_class_name: str, ro
     stats = history.get(model)
     if not stats or not stats["attempts"]:
         return {"tokens": None, "costMicrounits": None, "costUnknown": True, "samples": 0}
-    attempts = int(stats["attempts"])
-    tokens = int(stats["tokens"] / stats["attempts"]) if stats["tokens"] else None
+    samples = int(stats["tokenSamples"])
+    tokens = int(stats["tokens"] / samples) if samples else None
     cost = int(stats["cost"] / stats["costSamples"]) if stats["costSamples"] else None
-    return {"tokens": tokens, "costMicrounits": cost, "costUnknown": cost is None, "samples": attempts}
+    return {"tokens": tokens, "costMicrounits": cost, "costUnknown": cost is None, "samples": samples}
 
 
 def candidate_key(candidate: dict[str, Any], estimate: dict[str, Any], index: int) -> tuple[int, float, int]:
@@ -1625,7 +1625,8 @@ def usage_report(root: Path) -> dict[str, Any]:
     feature_root = root / ".specs" / "features"
     if feature_root.is_dir():
         paths.extend(sorted(feature_root.glob("*/metrics.jsonl")))
-    seen: set[tuple[Any, ...]] = set()
+    tasks = {}
+    projections = {}
     invalid_entries = 0
     for path in paths:
         try:
@@ -1644,26 +1645,35 @@ def usage_report(root: Path) -> dict[str, Any]:
             if not isinstance(event, dict):
                 invalid_entries += 1
                 continue
-            key = (event.get("at"), event.get("task"), event.get("model"), event.get("role") or event.get("agent"), event.get("result"))
+            receipt = path == paths[0]
+            feature = event.get("feature") if receipt else path.parent.name
+            role = event.get("role") or event.get("agent")
+            key = (feature, role, *(event.get(k) for k in (
+                "at", "task", "model", "result", "inputTokens", "outputTokens", "costMicrounits")))
             try:
                 hash(key)
             except TypeError:
                 invalid_entries += 1
                 continue
-            if key in seen:
+            if receipt and role == "developer":
+                projections[key] = projections.get(key, 0) + 1
+            elif not receipt and projections.get(key):
+                projections[key] -= 1
                 continue
-            seen.add(key)
             model = str(event.get("model") or "unknown")
-            total = totals.setdefault(model, {"runs": 0, "inputTokens": 0, "outputTokens": 0, "cacheTokens": 0, "costMicrounits": 0, "costSamples": 0, "tokenSamples": 0})
-            total["runs"] += 1
-            if all(isinstance(event.get(field), int) and not isinstance(event[field], bool) for field in ("inputTokens", "outputTokens")):
-                total["tokenSamples"] += 1
-            for field in ("inputTokens", "outputTokens", "cacheTokens"):
-                if isinstance(event.get(field), int):
-                    total[field] += event[field]
-            if isinstance(event.get("costMicrounits"), int):
-                total["costMicrounits"] += event["costMicrounits"]
-                total["costSamples"] += 1
+            task = f"{feature or 'unknown'}/{event.get('task') or 'unknown'}"
+            for groups, name in ((totals, model), (tasks, task)):
+                total = groups.setdefault(name, dict.fromkeys((
+                    "runs", "inputTokens", "outputTokens", "cacheTokens",
+                    "costMicrounits", "costSamples", "tokenSamples"), 0))
+                total["runs"] += 1
+                if all(type(event.get(k)) is int and event[k] >= 0 for k in ("inputTokens", "outputTokens")):
+                    total["tokenSamples"] += 1
+                for field in ("inputTokens", "outputTokens", "cacheTokens", "costMicrounits"):
+                    if type(event.get(field)) is int and event[field] >= 0:
+                        total[field] += event[field]
+                        if field == "costMicrounits":
+                            total["costSamples"] += 1
             for group, key_name in ((roles, str(event.get("role") or event.get("agent") or "unknown")), (providers, str(event.get("provider") or "unknown"))):
                 grouped = group.setdefault(key_name, {"runs": 0, "inputTokens": 0, "outputTokens": 0, "costMicrounits": 0, "escalations": 0})
                 grouped["runs"] += 1
@@ -1672,7 +1682,7 @@ def usage_report(root: Path) -> dict[str, Any]:
                         grouped[field] += event[field]
                 if isinstance(event.get("escalationCount"), int):
                     grouped["escalations"] += event["escalationCount"]
-    return {"schemaVersion": 1, "models": totals, "roles": roles, "providers": providers,
+    return {"schemaVersion": 1, "models": totals, "tasks": tasks, "roles": roles, "providers": providers,
             "invalidEntries": invalid_entries,
             "tokensUnknown": bool(invalid_entries) or any(value["tokenSamples"] < value["runs"] for value in totals.values()),
             "costUnknown": bool(invalid_entries) or any(value["costSamples"] < value["runs"] for value in totals.values())}

@@ -868,13 +868,14 @@ def metric_history(
                 continue
             if source == "receipt":
                 receipt_fingerprints.add(fingerprint)
-            stats = totals.setdefault(event["model"], {"attempts": 0.0, "successes": 0.0, "tokens": 0.0, "cost": 0.0, "costSamples": 0.0})
+            stats = totals.setdefault(event["model"], {"attempts": 0.0, "successes": 0.0, "tokens": 0.0, "tokenSamples": 0, "cost": 0.0, "costSamples": 0.0})
             stats["attempts"] += 1
             if event.get("result") in {"PASS", "DONE"}:
                 stats["successes"] += 1
             input_tokens = event.get("inputTokens")
             output_tokens = event.get("outputTokens")
-            if isinstance(input_tokens, int) and isinstance(output_tokens, int):
+            if all(type(n) is int and n >= 0 for n in (input_tokens, output_tokens)):
+                stats["tokenSamples"] += 1
                 stats["tokens"] += input_tokens + output_tokens
             cost = event.get("costMicrounits")
             if isinstance(cost, int):
@@ -890,7 +891,7 @@ def candidate_rank(option: dict[str, Any], history: dict[str, dict[str, float]],
         if stats["costSamples"]:
             consumption = stats["cost"] / stats["costSamples"]
         else:
-            consumption = stats["tokens"] / stats["attempts"] if stats["tokens"] else float("inf")
+            consumption = stats["tokens"] / stats["tokenSamples"] if stats["tokenSamples"] else float("inf")
         return (0.0, failure_rate, consumption, configured_index)
     declared_cost = option.get("costMicrounits")
     if isinstance(declared_cost, int) and declared_cost >= 0:

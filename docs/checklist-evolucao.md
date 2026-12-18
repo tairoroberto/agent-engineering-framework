@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P1.2.** Medir tempos e cobertura por entrega. P0.5 aguarda revisão independente.
+**Próxima entrega — P1.3.** Medir qualidade e retrabalho. P0.5 aguarda revisão independente.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -29,7 +29,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 ## P1 — Medir qualidade, economia e assertividade
 
 - [x] P1.1 — Em 18/12/2026, [aceites por versão e tentativas](../tests/test_delivery_usage.py) conferidos em seis consumidores temporários. Cinco aceites vinculados e uma revisão bloqueada sem aceite. A mutação somou duas implementações e duas revisões, sem duplicar os recibos.
-- [ ] P1.2 — Medir chamadas, duração total e de validação, cobertura dos contadores e custo financeiro quando disponível. Tratar preço, cache ou uso ausente como desconhecido.
+- [x] P1.2 — Em 18/12/2026, dois consumidores LOW/LOW reais, uma tentativa e cinco chamadas observáveis cada. Codex registrou 141.620 tokens, 23.696 ms até o aceite e 85 ms de validação. OpenCode registrou 89.869 tokens, 30.670 ms e 79 ms. Totais conferidos nas fontes nativas. Preços desconhecidos em ambos. [Definições e cobertura](guia-de-uso.md#tempo-e-cobertura-por-entrega) e [testes](../tests/test_delivery_usage.py).
 - [ ] P1.3 — Medir aprovação na primeira revisão, correções, reaberturas, regressões e critérios comprovados. Definir o período de observação e os denominadores.
 - [ ] P1.4 — Medir leituras repetidas, compactações, intervenções humanas, retomadas, conflitos e recursos locais quando observáveis. Verificar que relatórios não expõem prompts, credenciais ou IDs de sessão.
 - [ ] P1.5 — Repetir a comparação antes/depois em tarefas pequenas, médias e grandes. Alternar a ordem, manter modelo e aceite comparáveis e publicar amostra, mediana, dispersão, falhas e custo por entrega aceita.

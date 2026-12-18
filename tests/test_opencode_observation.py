@@ -124,4 +124,5 @@ class NativeUsageTests(unittest.TestCase):
                     dict(type='text',sessionID=sid,part=dict(messageID=mid,text=text))]))
                 info, _ = observe_output(stream, root=root, database=db, agent=agent)
                 self.assertEqual(info.get('effectiveModel'), expected)
+                self.assertEqual(info.get('observedModelCalls'), 1 if expected else None)
                 self.assertNotIn(sid, json.dumps(info))

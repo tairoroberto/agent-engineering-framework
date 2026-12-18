@@ -140,7 +140,8 @@ def native_usage(root: Path, database: Path | None, session: str, started: int, 
                 # in session settings does not prove who produced the reply.
                 try:
                     match = conn.execute("""
-                        SELECT json_extract(m.data,'$.model.providerID'), json_extract(m.data,'$.model.id')
+                        SELECT json_extract(m.data,'$.model.providerID'), json_extract(m.data,'$.model.id'),
+                               (SELECT count(*) FROM session_message WHERE session_id=s.id AND type='assistant')
                         FROM session_message m JOIN session_v2 s ON s.id=m.session_id
                         WHERE m.session_id=? AND m.id=? AND m.type='assistant'
                         AND s.idle_outcome='succeeded' AND json_extract(m.data,'$.agent')=?
@@ -150,8 +151,8 @@ def native_usage(root: Path, database: Path | None, session: str, started: int, 
                                     WHERE json_extract(part.value,'$.type')='text'
                                     AND trim(json_extract(part.value,'$.text'))=trim(?))
                     """, (session, message, agent, reply)).fetchone()
-                    if match and all(isinstance(x, str) and x for x in match):
-                        identity = {"effectiveModel": "/".join(match)}
+                    if match and all(isinstance(x, str) and x for x in match[:2]):
+                        identity = {"effectiveModel": "/".join(match[:2]), "observedModelCalls": match[2]}
                 except sqlite3.Error:
                     pass  # Older schemas can still supply usage.
     except (OSError, sqlite3.Error, OverflowError):

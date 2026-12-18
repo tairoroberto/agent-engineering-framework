@@ -728,6 +728,21 @@ Uma tarefa em revisão, reaberta ou sem vínculos suficientes continua em
 `tasks` e fica fora de `acceptedDeliveries`. O custo financeiro fica nulo
 quando falta o preço de alguma tentativa.
 
+### Tempo e cobertura por entrega
+
+`elapsedMs` mede do primeiro início registrado até o aceite, incluindo
+esperas. Fica nulo se faltar algum início. `processMs` soma o tempo dos
+processos. `validationMs` soma uma vez cada gate vinculado com duração
+conhecida. Testes internos sem gate próprio não são cronometrados à parte.
+Esses intervalos podem se sobrepor.
+
+`observedModelCalls` conta totais cumulativos positivos distintos no Codex
+e mensagens do assistente na sessão verificada do OpenCode. É uma aproximação
+das chamadas, sem garantia de equivalência às requisições faturadas.
+Compare `modelCallSamples`, `processSamples` e `costSamples` com `runs`,
+e `validationSamples` com `validationGates`. Somas parciais cobrem apenas
+as amostras presentes. Um custo informado de zero é válido.
+
 Para comparar entregas, use `processedTokens` apenas se `processedSamples`
 for igual a `runs`. O [experimento LOW/LOW](telemetria-low-low.md) detalha
 a contagem por CLI, o acesso local aos contadores e os limites da comparação.

@@ -67,8 +67,9 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertEqual(task["runs"], 3)
 
     def test_delivery_counts_rework_once_and_requires_matching_acceptance(self):
-        self.event.update(at='2026-12-18T10:00:00+00:00', inputTokens=10, outputTokens=2, cacheTokens=8)
-        self.write(dict(result='FAIL'), dict(gates=['old']), dict(role='reviewer'),
+        self.event.update(at='2026-12-18T10:00:00+00:00', inputTokens=10, outputTokens=2, cacheTokens=8,
+                          processMs=5, observedModelCalls=2, costMicrounits=7)
+        self.write(dict(result='FAIL',processMs=None,costMicrounits=None,observedModelCalls=None), dict(gates=['unit'],result='FAIL'), dict(role='reviewer'),
                    dict(gates=['unit']), dict(role='qa'), dict(role='reviewer'),
                    dict(at='2026-12-18T11:00:00+00:00'))
         path = self.root / '.specs/features/a/state.json'
@@ -80,7 +81,7 @@ class DeliveryUsageTest(unittest.TestCase):
                     convergence={'developerClosure':closure})
         review = dict(result='PASS', sourceFingerprint='a'*64, at='2026-12-18T10:01:00+00:00',task='T1',role='reviewer')
         state = dict(created='2026-12-18T09:59:00+00:00', tasks={'T1':task},
-                     gates={'unit':dict(task='T1',result='PASS',role='developer',sourceFingerprint='a'*64),
+                     gates={'unit':dict(durationMs=19,task='T1',result='PASS',role='developer',sourceFingerprint='a'*64),
                             'reviewer-T1':review})
         def deliveries():
             path.write_text(json.dumps(state))
@@ -88,6 +89,21 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertEqual(deliveries(), {})
         task['status'] = 'passed'
         row = deliveries()['a/T1']
+        self.assertEqual((row['validationMs'], row['validationSamples']), (19, 1))
+        self.assertEqual((row['processMs'], row['processSamples']), (25, 5))
+        self.assertEqual((row['observedModelCalls'], row['modelCallSamples']), (10, 5))
+        self.assertEqual(row['costSamples'], 5)
+        self.assertIsNone(row['costMicrounits'])
+        self.assertIsNone(row['elapsedMs'])
+        original = self.path.read_text()
+        rows = [dict(json.loads(line), startedAt="2026-12-18T09:59:45+00:00",
+                     costMicrounits=0) for line in original.splitlines()]
+        self.path.write_text("".join(json.dumps(event) + "\n" for event in rows))
+        path.with_name("metrics.jsonl").write_text("")
+        complete = deliveries()["a/T1"]
+        self.assertEqual(complete["elapsedMs"], 75000)
+        self.assertEqual(complete["costMicrounits"], 0)
+        self.path.write_text(original)
         self.assertEqual(row['sourceFingerprint'], closure['sourceFingerprint'])
         self.assertEqual((row['runs'], row['processedTokens']), (6,120))
         self.assertEqual(row['attemptsByRole'], {'developer':3,'reviewer':2,'qa':1})

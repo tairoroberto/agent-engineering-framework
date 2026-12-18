@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 try:
     import tomllib
@@ -1380,6 +1381,7 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
         if len(paths) != 1 or paths[0].is_symlink() or not paths[0].is_file():
             return None
         session, contexts, completions = None, {}, []
+        token_totals = set()
         with paths[0].open(encoding="utf-8") as handle:
             for line in handle:
                 event = json.loads(line)
@@ -1388,6 +1390,10 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
                     session = payload
                 elif event.get("type") == "turn_context":
                     contexts[payload.get("turn_id")] = payload
+                elif event.get("type") == "event_msg" and payload.get("type") == "token_count":
+                    total = ((payload.get("info") or {}).get("total_token_usage") or {}).get("total_tokens")
+                    if type(total) is int and total > 0:
+                        token_totals.add(total)
                 elif event.get("type") == "event_msg" and payload.get("type") == "task_complete":
                     completions.append(payload)
         if not session or session.get("id") != thread or session.get("source") != "exec" or session.get("model_provider") != "openai" or Path(session.get("cwd", "")).resolve() != root.resolve():
@@ -1403,6 +1409,7 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
         if not isinstance(context.get("model"), str) or not isinstance(context.get("effort"), str):
             return None
         return {"model": context["model"], "reasoningEffort": context["effort"],
+                **({"observedModelCalls": len(token_totals)} if token_totals else {}),
                 "sandboxMode": context.get("sandbox_policy", {}).get("type"), "source": "codex-native-completed-turn"}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
@@ -1603,12 +1610,15 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         command = execution_command(root, route, capsule)
         require_read_only_review_command(role, route, command)
         launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
+        started_at = datetime.now(timezone.utc).isoformat()
+        started = time.monotonic()
         try:
             completed = child_process.supervise(command, root, timeout)
             output = (completed.stdout + "\n" + completed.stderr).strip()
         except subprocess.TimeoutExpired:
             output = "execution timeout"
             completed = None
+        timing = {"started_at": started_at, "process_ms": round((time.monotonic() - started) * 1000)}
         failure = classify_availability_failure(output) if completed is not None and completed.returncode else None
         attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
         observation, reply = opencode_observation.observe_output(completed.stdout, root=root, agent=route["agent"]) if completed is not None and route["harness"] == "opencode" else (None, "")
@@ -1618,7 +1628,8 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         incoming, outgoing, cached = dispatch_tokens(route["harness"], completed.stdout if completed else "", observation)
         if completed is None or completed.returncode:
             record_receipt(root, plan_id, role, "FAIL", route["model"], incoming, outgoing,
-                           None, cached, [], effective_harness=route["harness"], model_verified=False)
+                           None, cached, [], effective_harness=route["harness"], model_verified=False,
+                           observation=observation, **timing)
         if failure:
             fallback = next_fallback(root, plan_id, role, route["model"], failure=failure, failed_harness=route["harness"])
             if fallback["kind"] == "ApprovedFallback":
@@ -1666,7 +1677,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
             root, plan_id, role, dispatch_result, effective_model or route["model"],
             incoming, outgoing, None, cached, task_checkpoint.get("gateIds", []) if task_checkpoint else [], effective_harness=route["harness"],
             observation=observation,
-            model_verified=effective_model is not None,
+            model_verified=effective_model is not None, **timing,
         )
         wait_path = root / WAITS / f"{plan_id}-{role}.json"
         if wait_path.exists():
@@ -1715,6 +1726,8 @@ def record_receipt(
     correlation_id: str | None = None,
     observation: dict[str, Any] | None = None,
     model_verified: bool = True,
+    started_at: str | None = None,
+    process_ms: int | None = None,
 ) -> dict[str, Any]:
     plan = load_plan(root, plan_id, allow_state_change=True)
     manifest = manifest if manifest is not None else load_project_manifest(root)
@@ -1749,6 +1762,9 @@ def record_receipt(
     receipt = {
         "schemaVersion": 1,
         "kind": "DispatchReceipt",
+        "startedAt": started_at,
+        "processMs": process_ms,
+        "observedModelCalls": (observation or {}).get("observedModelCalls"),
         "planId": plan_id,
         "proposalId": plan["proposalId"],
         "task": plan.get("task") or "T000",
@@ -1890,8 +1906,21 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
         counts[role] = counts.get(role, 0) + 1
     measured = [n for e in attempts if (n := processed_tokens(e)) is not None]
     costs = [e["costMicrounits"] for e in attempts if type(e.get("costMicrounits")) is int and e["costMicrounits"] >= 0]
+    gate_ids = {g for event in attempts for g in event.get("gates", []) if isinstance(g, str)}
+    durations = [gates.get(g, {}).get("durationMs") for g in gate_ids]
+    durations = [n for n in durations if type(n) is int and n >= 0]
+    calls = [e["observedModelCalls"] for e in attempts if type(e.get("observedModelCalls")) is int and e["observedModelCalls"] >= 0]
+    processes = [e["processMs"] for e in attempts if type(e.get("processMs")) is int and e["processMs"] >= 0]
+    starts = [timestamp(e.get("startedAt")) for e in attempts]
+    elapsed = None
+    if all(starts) and max(starts) <= accepted:
+        elapsed = round((accepted - min(starts)).total_seconds() * 1000)
     return {"sourceFingerprint": fingerprint, "acceptedAt": end, "runs": len(attempts),
-            "attemptsByRole": counts, "processedTokens": sum(measured), "processedSamples": len(measured),
+            "elapsedMs": elapsed, "processMs": sum(processes) if processes else None,
+            "processSamples": len(processes), "validationMs": sum(durations) if durations else None,
+            "validationSamples": len(durations), "validationGates": len(gate_ids),
+            "observedModelCalls": sum(calls) if calls else None, "modelCallSamples": len(calls),
+            "costSamples": len(costs), "attemptsByRole": counts, "processedTokens": sum(measured), "processedSamples": len(measured),
             "costMicrounits": sum(costs) if len(costs) == len(attempts) else None}
 
 

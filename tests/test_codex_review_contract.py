@@ -32,6 +32,11 @@ class CodexReviewContractTests(unittest.TestCase):
             value = activity.codex_native_model_observation(output, self.root, native_home=home)
             self.assertEqual(value, {'model': 'gpt-6.2-sol', 'reasoningEffort': 'medium',
                                     'sandboxMode': 'read-only', 'source': 'codex-native-completed-turn'})
+            with path.open('a') as data:
+                for n in (0, 22, 22, 37):
+                    data.write('\n' + json.dumps({'type': 'event_msg', 'payload': {'type': 'token_count',
+                        'info': {'total_token_usage': {'total_tokens': n}}}}))
+            self.assertEqual(activity.codex_native_model_observation(output, self.root, native_home=home)['observedModelCalls'], 2)
             write(c={**context, 'sandbox_policy': {'type': 'workspace-write'}})
             developer = activity.codex_native_model_observation(output, self.root, native_home=home, reviewer=False)
             self.assertEqual(developer['model'], context['model'])

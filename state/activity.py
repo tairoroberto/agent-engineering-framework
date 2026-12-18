@@ -1382,20 +1382,28 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
             return None
         session, contexts, completions = None, {}, []
         token_totals = set()
+        compactions = {}
+        active_turn = None
         with paths[0].open(encoding="utf-8") as handle:
             for line in handle:
                 event = json.loads(line)
                 payload = event.get("payload", {})
-                if event.get("type") == "session_meta":
+                if event.get("type") == "compacted":
+                    if active_turn is not None:
+                        compactions[active_turn] += 1
+                elif event.get("type") == "session_meta":
                     session = payload
                 elif event.get("type") == "turn_context":
-                    contexts[payload.get("turn_id")] = payload
+                    active_turn = payload.get("turn_id")
+                    contexts[active_turn] = payload
+                    compactions.setdefault(active_turn, 0)
                 elif event.get("type") == "event_msg" and payload.get("type") == "token_count":
                     total = ((payload.get("info") or {}).get("total_token_usage") or {}).get("total_tokens")
                     if type(total) is int and total > 0:
                         token_totals.add(total)
                 elif event.get("type") == "event_msg" and payload.get("type") == "task_complete":
                     completions.append(payload)
+                    active_turn = None
         if not session or session.get("id") != thread or session.get("source") != "exec" or session.get("model_provider") != "openai" or Path(session.get("cwd", "")).resolve() != root.resolve():
             return None
         report = codex_reviewer_report(output)
@@ -1408,7 +1416,7 @@ def codex_native_model_observation(output: str, root: Path, *, native_home: Path
             return None
         if not isinstance(context.get("model"), str) or not isinstance(context.get("effort"), str):
             return None
-        return {"model": context["model"], "reasoningEffort": context["effort"],
+        return {"model": context["model"], "reasoningEffort": context["effort"], "compactions": compactions[context["turn_id"]],
                 **({"observedModelCalls": len(token_totals)} if token_totals else {}),
                 "sandboxMode": context.get("sandbox_policy", {}).get("type"), "source": "codex-native-completed-turn"}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -1611,6 +1619,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         require_read_only_review_command(role, route, command)
         launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
         started_at = datetime.now(timezone.utc).isoformat()
+        cpu_start = os.times()
         started = time.monotonic()
         try:
             completed = child_process.supervise(command, root, timeout)
@@ -1618,7 +1627,10 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         except subprocess.TimeoutExpired:
             output = "execution timeout"
             completed = None
-        timing = {"started_at": started_at, "process_ms": round((time.monotonic() - started) * 1000)}
+        cpu_end = os.times()
+        cpu_seconds = (cpu_end.children_user - cpu_start.children_user
+                       + cpu_end.children_system - cpu_start.children_system)
+        timing = {"child_cpu_ms": round(1000 * cpu_seconds), "started_at": started_at, "process_ms": round((time.monotonic() - started) * 1000)}
         failure = classify_availability_failure(output) if completed is not None and completed.returncode else None
         attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
         observation, reply = opencode_observation.observe_output(completed.stdout, root=root, agent=route["agent"]) if completed is not None and route["harness"] == "opencode" else (None, "")
@@ -1728,6 +1740,7 @@ def record_receipt(
     model_verified: bool = True,
     started_at: str | None = None,
     process_ms: int | None = None,
+    child_cpu_ms: int | None = None,
 ) -> dict[str, Any]:
     plan = load_plan(root, plan_id, allow_state_change=True)
     manifest = manifest if manifest is not None else load_project_manifest(root)
@@ -1764,6 +1777,7 @@ def record_receipt(
         "kind": "DispatchReceipt",
         "startedAt": started_at,
         "processMs": process_ms,
+        "childCpuMs": child_cpu_ms,
         "observedModelCalls": (observation or {}).get("observedModelCalls"),
         "planId": plan_id,
         "proposalId": plan["proposalId"],
@@ -1885,6 +1899,29 @@ def measured_test_quality(state: dict, task_id: str, ids: set, accepted: datetim
             "verifiedCriteria": len(verified) if required else None, "requiredCriteria": len(required) or None}
 
 
+def report_label(value: object) -> str:
+    if (not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/:+-]{0,159}", value)
+            or routing.METRIC_FORBIDDEN.search(value) or routing.state_tool.contains_credential(value)
+            or any(routing.state_tool.contains_credential(value[i+1:]) for i, c in enumerate(value) if c == "_")
+            or re.search(r"ses_|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", value, re.I)):
+        return "unknown"
+    return value
+
+
+def observed_work(attempts: list[dict], counters: dict) -> dict:
+    observations = [e["observation"] for e in attempts if isinstance(e.get("observation"), dict)]
+    result = {}
+    for name, rows in (("childCpuMs", attempts), ("repeatedLookups", observations),
+                       ("compactions", observations)):
+        values = [n for row in rows if type(n := row.get(name)) is int and n >= 0]
+        result[name] = sum(values) if values else None
+        result[name + "Samples"] = len(values)
+    for name in ("humanInterventions", "resumptions", "conflicts"):
+        value = counters.get(name)
+        result[name] = value if type(value) is int and value >= 0 else None
+    return result
+
+
 def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | None:
     """Attribute attempts to the latest recorded acceptance, never to DONE alone."""
     task = state["tasks"][task_id]
@@ -1934,7 +1971,7 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
         return None
     counts = {}
     for event in attempts:
-        role = event.get("role") or event.get("agent") or "unknown"
+        role = report_label(event.get("role") or event.get("agent"))
         counts[role] = counts.get(role, 0) + 1
     measured = [n for e in attempts if (n := processed_tokens(e)) is not None]
     costs = [e["costMicrounits"] for e in attempts if type(e.get("costMicrounits")) is int and e["costMicrounits"] >= 0]
@@ -1960,6 +1997,7 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
         checks = len(set(required)) + int(not direct)
     return {"sourceFingerprint": fingerprint, "acceptedAt": end, "runs": len(attempts),
             **measured_test_quality(state, task_id, ids, accepted),
+            **observed_work(attempts, counters),
             "reopenings": reopened if type(reopened) is int and reopened >= 0 else None,
             "firstReviewPassed": rounds == 1 if reviewed else None,
             "fixRounds": fixes if reviewed and type(fixes) is int and 0 <= fixes < rounds else None,
@@ -2016,9 +2054,9 @@ def usage_report(root: Path) -> dict[str, Any]:
             elif not receipt and projections.get(key):
                 projections[key] -= 1
                 continue
-            model = str(event.get("model") or "unknown")
-            task = f"{feature or 'unknown'}/{event.get('task') or 'unknown'}"
-            if (isinstance(feature, str) and feature not in {".", ".."} and SAFE_ID.fullmatch(feature)
+            model = report_label(event.get("model"))
+            task = f"{report_label(feature)}/{report_label(event.get('task'))}"
+            if (isinstance(feature, str) and feature == report_label(feature) and SAFE_ID.fullmatch(feature)
                     and isinstance(event.get("task"), str) and routing.WORK_ITEM_RE.fullmatch(event["task"])):
                 attempts.setdefault((feature, event["task"]), []).append(event)
             processed = processed_tokens(event)
@@ -2037,7 +2075,7 @@ def usage_report(root: Path) -> dict[str, Any]:
                         total[field] += event[field]
                         if field == "costMicrounits":
                             total["costSamples"] += 1
-            for group, key_name in ((roles, str(event.get("role") or event.get("agent") or "unknown")), (providers, str(event.get("provider") or "unknown"))):
+            for group, key_name in ((roles, report_label(role)), (providers, report_label(event.get("provider")))):
                 grouped = group.setdefault(key_name, {"runs": 0, "inputTokens": 0, "outputTokens": 0, "costMicrounits": 0, "escalations": 0})
                 grouped["runs"] += 1
                 for field in ("inputTokens", "outputTokens", "costMicrounits"):

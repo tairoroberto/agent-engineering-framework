@@ -31,12 +31,19 @@ class CodexReviewContractTests(unittest.TestCase):
             write()
             value = activity.codex_native_model_observation(output, self.root, native_home=home)
             self.assertEqual(value, {'model': 'gpt-6.2-sol', 'reasoningEffort': 'medium',
-                                    'sandboxMode': 'read-only', 'source': 'codex-native-completed-turn'})
+                                    'sandboxMode': 'read-only', 'source': 'codex-native-completed-turn', 'compactions': 0})
+            path.write_text(path.read_text().rsplit('\n', 1)[0])
             with path.open('a') as data:
+                data.write('\n' + json.dumps({'type':'compacted','payload':{'message':'private'}}))
                 for n in (0, 22, 22, 37):
                     data.write('\n' + json.dumps({'type': 'event_msg', 'payload': {'type': 'token_count',
                         'info': {'total_token_usage': {'total_tokens': n}}}}))
-            self.assertEqual(activity.codex_native_model_observation(output, self.root, native_home=home)['observedModelCalls'], 2)
+                data.write('\n' + json.dumps({'type':'event_msg','payload':complete}))
+                data.write('\n' + json.dumps({'type':'compacted','payload':{}}))
+            measured = activity.codex_native_model_observation(output, self.root, native_home=home)
+            self.assertEqual(measured['observedModelCalls'], 2)
+            self.assertEqual(measured['compactions'], 1)
+            self.assertNotIn('private', json.dumps(measured))
             write(c={**context, 'sandbox_policy': {'type': 'workspace-write'}})
             developer = activity.codex_native_model_observation(output, self.root, native_home=home, reviewer=False)
             self.assertEqual(developer['model'], context['model'])
@@ -174,7 +181,7 @@ class CodexReviewContractTests(unittest.TestCase):
             'input_tokens': 90, 'cached_input_tokens': 50, 'output_tokens': 12}})
         with patch.object(activity.shutil, 'which', return_value='/fake/codex'), patch.object(
                 activity.child_process, 'supervise', return_value=subprocess.CompletedProcess([], 0, output, '')) as launch, patch.object(
-                activity, 'codex_native_model_observation', return_value={'model': 'gpt-6.2-sol', 'reasoningEffort': 'medium', 'sandboxMode': 'read-only', 'source': 'codex-native-completed-turn'}):
+                activity, 'codex_native_model_observation', return_value={'model': 'gpt-6.2-sol', 'reasoningEffort': 'medium', 'sandboxMode': 'read-only', 'source': 'codex-native-completed-turn', 'compactions': 0}):
             result = activity.run_dispatch(self.root, plan['planId'], 'reviewer')
         command = launch.call_args.args[0]
         self.assertEqual(command[command.index('--sandbox') + 1], 'read-only')
@@ -187,6 +194,7 @@ class CodexReviewContractTests(unittest.TestCase):
         self.assertEqual(result['receipt']['modelVerification'], 'verified')
 
         receipt = result['receipt']
+        self.assertGreaterEqual(receipt['childCpuMs'], 0)
         self.assertEqual((receipt['inputTokens'], receipt['outputTokens'], receipt['cacheTokens']), (40, 12, 50))
 
     def test_failed_attempt_keeps_real_usage_without_claiming_verified_model(self):

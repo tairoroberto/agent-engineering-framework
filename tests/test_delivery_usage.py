@@ -96,6 +96,8 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertIsNone(row['costMicrounits'])
         self.assertIsNone(row['elapsedMs'])
         self.assertIsNone(row['firstReviewPassed'])
+        self.assertIsNone(row['humanInterventions'])
+        self.assertIsNone(row['childCpuMs'])
         self.assertIsNone(row['fixRounds'])
         state['metrics'] = {'tasks':{'T1':{'reviewRounds':2,'fixRounds':1}}}
         closure['requiredGates'] = ['focused-tests','integration']
@@ -113,11 +115,20 @@ class DeliveryUsageTest(unittest.TestCase):
         original = self.path.read_text()
         rows = [dict(json.loads(line), startedAt="2026-12-18T09:59:45+00:00",
                      costMicrounits=0) for line in original.splitlines()]
+        rows[0].update(childCpuMs=5, observation={'repeatedLookups':3,'prompt':'private'})
+        rows[1].update(childCpuMs=7, observation={'compactions':0})
+        rows[2].update(observation={'compactions':1,'repeatedLookups':-1})
+        state['metrics']['tasks']['T1'].update(humanInterventions=2, resumptions=1, conflicts=0)
         self.path.write_text("".join(json.dumps(event) + "\n" for event in rows))
         path.with_name("metrics.jsonl").write_text("")
         complete = deliveries()["a/T1"]
         self.assertEqual(complete["elapsedMs"], 75000)
         self.assertEqual(complete["costMicrounits"], 0)
+        self.assertEqual((complete['childCpuMs'],complete['childCpuMsSamples']), (12,2))
+        self.assertEqual((complete['repeatedLookups'],complete['repeatedLookupsSamples']), (3,1))
+        self.assertEqual((complete['compactions'],complete['compactionsSamples']), (1,2))
+        self.assertEqual((complete['humanInterventions'],complete['resumptions'],complete['conflicts']), (2,1,0))
+        self.assertNotIn('private', json.dumps(complete))
         self.path.write_text(original)
         self.assertEqual(row['sourceFingerprint'], closure['sourceFingerprint'])
         self.assertEqual((row['runs'], row['processedTokens']), (6,120))
@@ -167,3 +178,17 @@ class DeliveryUsageTest(unittest.TestCase):
         state['gates']['7']['result'] = 'SKIP'
         self.assertEqual(activity.measured_test_quality(state,'T1',{'7'},end)['verifiedCriteria'], 0)
         self.assertNotIn('ac-9', json.dumps(result))
+
+    def test_usage_does_not_echo_private_values_in_group_names_or_observations(self):
+        sid = 'ses_abcdef1234567890'
+        uid = '01a2670c-3330-7a20-a511-6697701f818a'
+        private = 'prompt do cliente'
+        key = 'sk-' + 'a'*45
+        self.write(dict(feature=sid, task=private, model=key, provider=uid, role=private),
+                   dict(model='fixture/model', observation=dict(sessionID=sid, prompt=private, repeatedLookups=3)),
+                   dict(model='openai/'+uid, feature=uid, role=sid, provider='vendor_'+key))
+        report = activity.usage_report(self.root)
+        for value in (sid, uid, private, key):
+            self.assertNotIn(value, json.dumps(report))
+        self.assertEqual(report['models']['fixture/model']['runs'], 1)
+        self.assertEqual(report['models']['unknown']['runs'], 2)

@@ -74,6 +74,15 @@ class GateExecutionTests(unittest.TestCase):
             lines.append(f"{key} = {encoded}")
         manifest.write_text("\n".join(lines) + "\n")
 
+    def test_record_explicit_operational_counts(self):
+        from state import activity
+        counts = {"humanInterventions": 1, "resumptions": 2, "conflicts": 0}
+        for key, n in counts.items():
+            state_tool.command_set("example", f"metrics.tasks.T1.{key}", str(n))
+        saved = state_tool.load("example")["metrics"]["tasks"]["T1"]
+        result = activity.observed_work([], saved)
+        self.assertEqual({k: result[k] for k in counts}, counts)
+
     def test_rel02_unknown_environment_blocks_before_launch(self):
         from state import execution
         self.configure(environment="staging")

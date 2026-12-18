@@ -763,6 +763,33 @@ de regressão do teste. Pode haver instabilidade ou falha de infraestrutura.
 Timeout, sinal, ferramenta ausente e alterações durante a execução ficam
 fora das comparações. Sem comparação elegível, o numerador fica nulo.
 
+### Trabalho observado e privacidade
+
+Em `acceptedDeliveries`, cada contador automático tem um campo com sufixo
+`Samples`. Compare-o com `runs` antes de comparar totais.
+
+- `repeatedLookups` usa o observador OpenCode. Conta buscas ou leituras
+  equivalentes entre as últimas cinco consultas consecutivas de descoberta.
+- `compactions` conta eventos de compactação durante o turno confirmado
+  do Codex. Os textos e identificadores da sessão ficam fora do relatório.
+- `childCpuMs` mede a variação do tempo de CPU de processos filhos concluídos
+  durante o despacho, inclusive o supervisor. Em um mesmo processo com filhos
+  concorrentes, o valor pode incluir trabalho simultâneo.
+
+Para eventos que dependem de confirmação humana, use o comando `set` do
+estado com totais cumulativos por tarefa até o aceite. Por exemplo,
+`state.py set exemplo metrics.tasks.T1.humanInterventions 1`. Aplique o mesmo
+formato a `resumptions` e `conflicts`. Registre uma intervenção quando uma
+pessoa precisar agir, uma retomada quando o trabalho interrompido continuar
+e um conflito quando houver disputa efetiva por uma alteração. Cada comando
+substitui o total anterior. Sem registro, o valor é nulo. Não inclua motivos,
+prompts ou identificadores de sessão.
+
+O relatório de uso só agrega contadores selecionados. Rótulos inválidos,
+IDs de sessão reconhecidos e padrões de credenciais detectados são agrupados
+em `unknown`. Use nomes públicos de modelos e tarefas. A filtragem por
+padrões não identifica todo segredo possível.
+
 ### Tempo e cobertura por entrega
 
 `elapsedMs` mede do primeiro início registrado até o aceite, incluindo

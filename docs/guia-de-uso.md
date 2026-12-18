@@ -718,6 +718,16 @@ A conclusão de uma execução não comprova o aceite da entrega. Os totais
 cobrem os recibos locais e as métricas registradas, sem estimar preços nem
 incluir automaticamente sessões externas ao despacho.
 
+O campo `acceptedDeliveries` mostra o último aceite registrado por tarefa
+com recibos vinculados à versão testada. O relatório considera o estado
+`passed`, o fechamento do Developer, os IDs dos gates e, quando exigido,
+o parecer aprovado para a mesma impressão digital. Não certifica o conteúdo
+atual do disco. As tentativas anteriores ao aceite incluem correções, QA
+e falhas, sem somar novamente a projeção de métricas do Developer.
+Uma tarefa em revisão, reaberta ou sem vínculos suficientes continua em
+`tasks` e fica fora de `acceptedDeliveries`. O custo financeiro fica nulo
+quando falta o preço de alguma tentativa.
+
 Para comparar entregas, use `processedTokens` apenas se `processedSamples`
 for igual a `runs`. O [experimento LOW/LOW](telemetria-low-low.md) detalha
 a contagem por CLI, o acesso local aos contadores e os limites da comparação.

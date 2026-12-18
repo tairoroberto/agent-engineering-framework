@@ -1837,6 +1837,64 @@ def processed_tokens(event: dict) -> int | None:
     return None
 
 
+def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | None:
+    """Attribute attempts to the latest recorded acceptance, never to DONE alone."""
+    task = state["tasks"][task_id]
+    closure = task["convergence"]["developerClosure"]
+    if task.get("status") != "passed" or closure.get("status") != "VERIFIED":
+        return None
+    fingerprint = closure["sourceFingerprint"]
+    if not isinstance(fingerprint, str) or not routing.state_tool.FINGERPRINT_RE.fullmatch(fingerprint):
+        return None
+    gates = state["gates"]
+    ids = set(closure["gateIds"])
+    if not ids or any(gates[k].get("task") != task_id or gates[k].get("role") != "developer"
+                      or gates[k].get("sourceFingerprint") != fingerprint
+                      or gates[k].get("result") not in {"PASS", "SKIP"} for k in ids):
+        return None
+    direct = routing.state_tool.single_agent(task)
+    if direct:
+        if not any(gates[k].get("kind") in routing.state_tool.TEST_GATE_KINDS
+                   and gates[k]["result"] == "PASS" and closure.get("manifestFingerprint")
+                   and gates[k].get("manifestFingerprint") == closure["manifestFingerprint"] for k in ids):
+            return None
+        end = closure["at"]
+    else:
+        review = gates[f"reviewer-{task_id}"]
+        if (review.get("result") != "PASS" or review.get("task") != task_id
+                or review.get("role") != "reviewer" or review.get("sourceFingerprint") != fingerprint):
+            return None
+        end = review["at"]
+    timestamp = routing.state_tool.evidence_time
+    start, closed, accepted = timestamp(state["created"]), timestamp(closure["at"]), timestamp(end)
+    if not start or not closed or not accepted or not start <= closed <= accepted:
+        return None
+    # A direct checkpoint writes its receipt just after closing the task.
+    # Its gate IDs bind that final receipt even across a second boundary.
+    bound = [i for i, e in enumerate(events) if e.get("role") == "developer"
+             and e.get("result") == "DONE" and ids.issubset(e.get("gates", []))
+             and timestamp(e.get("at")) and timestamp(e["at"]) >= start.replace(microsecond=0)]
+    if not bound:
+        return None
+    last = bound[0]
+    attempts = [e for i, e in enumerate(events)
+                if (at := timestamp(e.get("at"))) and at >= start.replace(microsecond=0)
+                and ((at < accepted.replace(microsecond=0) or i <= last) if direct else at <= accepted)]
+    if not direct and (events[last] not in attempts or not any(
+            e.get("role") == "reviewer" and e.get("result") == "DONE"
+            and closed.replace(microsecond=0) <= timestamp(e["at"]) <= accepted for e in attempts)):
+        return None
+    counts = {}
+    for event in attempts:
+        role = event.get("role") or event.get("agent") or "unknown"
+        counts[role] = counts.get(role, 0) + 1
+    measured = [n for e in attempts if (n := processed_tokens(e)) is not None]
+    costs = [e["costMicrounits"] for e in attempts if type(e.get("costMicrounits")) is int and e["costMicrounits"] >= 0]
+    return {"sourceFingerprint": fingerprint, "acceptedAt": end, "runs": len(attempts),
+            "attemptsByRole": counts, "processedTokens": sum(measured), "processedSamples": len(measured),
+            "costMicrounits": sum(costs) if len(costs) == len(attempts) else None}
+
+
 def usage_report(root: Path) -> dict[str, Any]:
     totals: dict[str, dict[str, int]] = {}
     roles: dict[str, dict[str, int]] = {}
@@ -1847,6 +1905,7 @@ def usage_report(root: Path) -> dict[str, Any]:
         paths.extend(sorted(feature_root.glob("*/metrics.jsonl")))
     tasks = {}
     projections = {}
+    attempts = {}
     invalid_entries = 0
     for path in paths:
         try:
@@ -1882,6 +1941,9 @@ def usage_report(root: Path) -> dict[str, Any]:
                 continue
             model = str(event.get("model") or "unknown")
             task = f"{feature or 'unknown'}/{event.get('task') or 'unknown'}"
+            if (isinstance(feature, str) and feature not in {".", ".."} and SAFE_ID.fullmatch(feature)
+                    and isinstance(event.get("task"), str) and routing.WORK_ITEM_RE.fullmatch(event["task"])):
+                attempts.setdefault((feature, event["task"]), []).append(event)
             processed = processed_tokens(event)
             for groups, name in ((totals, model), (tasks, task)):
                 total = groups.setdefault(name, dict.fromkeys((
@@ -1906,7 +1968,21 @@ def usage_report(root: Path) -> dict[str, Any]:
                         grouped[field] += event[field]
                 if isinstance(event.get("escalationCount"), int):
                     grouped["escalations"] += event["escalationCount"]
-    return {"schemaVersion": 1, "models": totals, "tasks": tasks, "roles": roles, "providers": providers,
+    deliveries = {}
+    states = {}
+    for (feature, task_id), rows in attempts.items():
+        try:
+            if feature not in states:
+                path = feature_root / feature / "state.json"
+                if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
+                    continue
+                states[feature] = json.loads(path.read_text(encoding="utf-8"))
+            delivery = accepted_delivery(states[feature], task_id, rows)
+            if delivery:
+                deliveries[f"{feature}/{task_id}"] = delivery
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            continue  # Missing or invalid state cannot establish acceptance.
+    return {"schemaVersion": 1, "models": totals, "acceptedDeliveries": deliveries, "tasks": tasks, "roles": roles, "providers": providers,
             "invalidEntries": invalid_entries,
             "tokensUnknown": bool(invalid_entries) or any(value["tokenSamples"] < value["runs"] for value in totals.values()),
             "costUnknown": bool(invalid_entries) or any(value["costSamples"] < value["runs"] for value in totals.values())}

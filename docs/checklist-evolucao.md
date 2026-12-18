@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P1.1.** Distinguir tentativas de entregas aceitas. P0.5 aguarda revisão independente.
+**Próxima entrega — P1.2.** Medir tempos e cobertura por entrega. P0.5 aguarda revisão independente.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -28,7 +28,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 
 ## P1 — Medir qualidade, economia e assertividade
 
-- [ ] P1.1 — Separar tentativa concluída de entrega aceita. Vincular recibos à versão e ao aceite, incluindo falhas, revisões, QA, novas tentativas e trocas de modelo sem duplicação.
+- [x] P1.1 — Em 18/12/2026, [aceites por versão e tentativas](../tests/test_delivery_usage.py) conferidos em seis consumidores temporários. Cinco aceites vinculados e uma revisão bloqueada sem aceite. A mutação somou duas implementações e duas revisões, sem duplicar os recibos.
 - [ ] P1.2 — Medir chamadas, duração total e de validação, cobertura dos contadores e custo financeiro quando disponível. Tratar preço, cache ou uso ausente como desconhecido.
 - [ ] P1.3 — Medir aprovação na primeira revisão, correções, reaberturas, regressões e critérios comprovados. Definir o período de observação e os denominadores.
 - [ ] P1.4 — Medir leituras repetidas, compactações, intervenções humanas, retomadas, conflitos e recursos locais quando observáveis. Verificar que relatórios não expõem prompts, credenciais ou IDs de sessão.

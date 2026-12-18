@@ -3592,6 +3592,9 @@ def command_usage(args: argparse.Namespace) -> None:
               f"input={totals['inputTokens']} output={totals['outputTokens']} cache={totals['cacheTokens']} "
               f"processed={totals['processedTokens']} processedSamples={totals['processedSamples']}/{totals['runs']} "
               f"costSamples={totals['costSamples']}/{totals['runs']}")
+    for task, row in sorted(value["acceptedDeliveries"].items()):
+        print(f"ACCEPTED {task}: source={row['sourceFingerprint'][:12]} "
+              f"processed={row['processedTokens']} samples={row['processedSamples']}/{row['runs']}")
 
 
 def command_tasks(args: argparse.Namespace) -> None:

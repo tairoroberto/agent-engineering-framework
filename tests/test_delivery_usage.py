@@ -65,3 +65,37 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertEqual(task["processedTokens"], 70 + 77)
         self.assertEqual(task["processedSamples"], 2)
         self.assertEqual(task["runs"], 3)
+
+    def test_delivery_counts_rework_once_and_requires_matching_acceptance(self):
+        self.event.update(at='2026-12-18T10:00:00+00:00', inputTokens=10, outputTokens=2, cacheTokens=8)
+        self.write(dict(result='FAIL'), dict(gates=['old']), dict(role='reviewer'),
+                   dict(gates=['unit']), dict(role='qa'), dict(role='reviewer'),
+                   dict(at='2026-12-18T11:00:00+00:00'))
+        path = self.root / '.specs/features/a/state.json'
+        path.parent.mkdir(parents=True)
+        metric = {**self.event, 'agent':'developer'}
+        path.with_name('metrics.jsonl').write_text(json.dumps(metric)+'\n')
+        closure = dict(sourceFingerprint='a'*64, status='VERIFIED', gateIds=['unit'], at=self.event['at'])
+        task = dict(status='reviewing', complexity='MEDIUM', risk='MEDIUM',
+                    convergence={'developerClosure':closure})
+        review = dict(result='PASS', sourceFingerprint='a'*64, at='2026-12-18T10:01:00+00:00',task='T1',role='reviewer')
+        state = dict(created='2026-12-18T09:59:00+00:00', tasks={'T1':task},
+                     gates={'unit':dict(task='T1',result='PASS',role='developer',sourceFingerprint='a'*64),
+                            'reviewer-T1':review})
+        def deliveries():
+            path.write_text(json.dumps(state))
+            return activity.usage_report(self.root)['acceptedDeliveries']
+        self.assertEqual(deliveries(), {})
+        task['status'] = 'passed'
+        row = deliveries()['a/T1']
+        self.assertEqual(row['sourceFingerprint'], closure['sourceFingerprint'])
+        self.assertEqual((row['runs'], row['processedTokens']), (6,120))
+        self.assertEqual(row['attemptsByRole'], {'developer':3,'reviewer':2,'qa':1})
+        review['sourceFingerprint'] = 'b'*64
+        self.assertEqual(deliveries(), {})
+        task.update(complexity='LOW', risk='LOW', requiredVerification=['focused-tests'])
+        state['gates']['unit'].update(kind='focused-tests',manifestFingerprint='b'*64)
+        closure['manifestFingerprint'] = 'b'*64
+        self.assertEqual(deliveries()['a/T1']['runs'], 4)
+        closure['gateIds'] = ['missing']
+        self.assertEqual(deliveries(), {})

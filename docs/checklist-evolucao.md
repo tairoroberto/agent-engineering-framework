@@ -1,0 +1,57 @@
+# Checklist de evolução do Agent Engineering Framework
+
+Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
+
+**Próxima entrega — P0.1.** Validar o fluxo LOW/LOW completo em consumidores temporários, usando o despacho real e os testes do consumidor.
+
+Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
+
+## Entregas comprovadas nesta rodada
+
+- [x] E1 — Remover a instalação do próprio framework e preservar seis especificações. [ac435de](https://github.com/tairoroberto/agent-engineering-framework/commit/ac435de)
+- [x] E2 — Corrigir a média de tokens com amostras ausentes e separar consumo por tarefa e tentativa. [009908a](https://github.com/tairoroberto/agent-engineering-framework/commit/009908a)
+- [x] E3 — Reproduzir e corrigir os três defeitos da T13 em consumidores temporários. [32 testes de sincronização](../tests/test_managed_sync.py) · [1d7ef73](https://github.com/tairoroberto/agent-engineering-framework/commit/1d7ef73)
+- [x] E4 — Capturar uso nativo e tentativas com falha, validando modelos no consumidor. [ac0610b](https://github.com/tairoroberto/agent-engineering-framework/commit/ac0610b)
+- [x] E5 — Distribuir Ponytail e distinguir implementação, revisão e pendências no status. [5bf0da1](https://github.com/tairoroberto/agent-engineering-framework/commit/5bf0da1)
+- [x] E6 — Aplicar um Developer e testes obrigatórios a LOW/LOW. Manter revisão independente nas demais combinações e preservar exigências explícitas. [Testes de checkpoint](../tests/test_checkpoint_pipeline.py) · [bd72e25](https://github.com/tairoroberto/agent-engineering-framework/commit/bd72e25)
+- [x] E7 — Comparar uma tarefa sintética em quatro consumidores e reconciliar seis sessões nativas. [Experimento e limitações](telemetria-low-low.md) · [65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8)
+
+## P0 — Confirmar a entrega de ponta a ponta
+
+- [ ] P0.1 — Executar LOW/LOW no Codex e no OpenCode, da proposta ao fechamento, com plano real, um Developer, teste medido e recibo. Conferir os totais nativos sem substituir o carregamento do plano.
+- [ ] P0.2 — Executar uma tarefa de risco médio nas duas CLIs. Confirmar modelos elegíveis distintos, revisão independente e bloqueio se o modelo efetivo não puder ser verificado.
+- [ ] P0.3 — Demonstrar que o Reviewer rejeita uma implementação com suíte verde e defeito conhecido. Corrigir, adicionar regressão e verificar o aceite da nova versão.
+- [ ] P0.4 — Alinhar instruções geradas, documentação de checkpoints e fluxo sem checkpoint com a política LOW/LOW. Confirmar que nenhum adaptador pede agente extra por padrão ou declara sucesso sem teste.
+- [ ] P0.5 — Revalidar a T13 com revisão independente da versão atual. Testar alterações concorrentes durante a publicação, interrupção e recuperação com falha dupla. Documentar o limite entre verificar e gravar.
+- [ ] P0.6 — Reconciliar a evidência histórica de T1, T5, T12 e T13 com o código atual. Verificar dependências T2–T6 antes de retomar. Registrar lacunas sem fabricar aprovações nem restaurar a instalação local removida.
+
+## P1 — Medir qualidade, economia e assertividade
+
+- [ ] P1.1 — Separar tentativa concluída de entrega aceita. Vincular recibos à versão e ao aceite, incluindo falhas, revisões, QA, novas tentativas e trocas de modelo sem duplicação.
+- [ ] P1.2 — Medir chamadas, duração total e de validação, cobertura dos contadores e custo financeiro quando disponível. Tratar preço, cache ou uso ausente como desconhecido.
+- [ ] P1.3 — Medir aprovação na primeira revisão, correções, reaberturas, regressões e critérios comprovados. Definir o período de observação e os denominadores.
+- [ ] P1.4 — Medir leituras repetidas, compactações, intervenções humanas, retomadas, conflitos e recursos locais quando observáveis. Verificar que relatórios não expõem prompts, credenciais ou IDs de sessão.
+- [ ] P1.5 — Repetir a comparação antes/depois em tarefas pequenas, médias e grandes. Alternar a ordem, manter modelo e aceite comparáveis e publicar amostra, mediana, dispersão, falhas e custo por entrega aceita.
+- [ ] P1.6 — Validar testes de regressão com defeito presente, corrigido e reintroduzido em cenários críticos. Medir quantos erros o conjunto detecta.
+- [ ] P1.7 — Calibrar orçamentos por tamanho com esses dados. Comparar seleção por custo de entrega aceita com seleção por tentativa, incluindo modelos gratuitos e Jev em modo de observação.
+
+## P2 — Simplificar a execução e validar recuperação
+
+- [ ] P2.1 — Reduzir contexto repetido entre etapas. Comparar cápsulas mínimas e completas sem perder requisitos, decisões ou evidências.
+- [ ] P2.2 — Demonstrar reutilização de testes inalterados por Developer, Reviewer e QA. Confirmar nova execução quando código, configuração, ambiente ou escopo mudarem.
+- [ ] P2.3 — Validar autocorreção real de uma falha e parada em falha persistente, respeitando o limite de três tentativas e a interrupção antecipada sem progresso.
+- [ ] P2.4 — Interromper e reiniciar a execução. Comprovar retomada após compactação e troca de CLI sem perder aceite, decisões ou trabalho pendente. Avaliar Headroom apenas se reduzir custo mensurável.
+- [ ] P2.5 — Simular indisponibilidade controlada e comprovar retomada por modelo autorizado, sem repetir o modelo falho ou relaxar a revisão.
+- [ ] P2.6 — Executar duas tarefas independentes em worktrees distintas com agentes reais. Validar conflito de integração, preservação de alterações locais e recuperação de reservas interrompidas.
+- [ ] P2.7 — Validar hooks de formatação e ciclo de vida nas versões suportadas do OpenCode. Demonstrar que uma ação determinística dispensa chamada de modelo.
+- [ ] P2.8 — Testar isolamento contra gravações fora do escopo, credenciais herdadas e acesso destrutivo a staging em ambiente descartável. Delimitar validações online e em dispositivo que ainda exigem adaptadores.
+
+## P3 — Adoção e fechamento
+
+- [ ] P3.1 — Selecionar um consumidor real autorizado e validar instalação, atualização, execução de baixo risco e recuperação sem perda de personalizações.
+- [ ] P3.2 — Consolidar auditoria, decisões, evidências e limitações. Atualizar guia, histórico de mudanças e instruções de migração conforme o que foi comprovado.
+- [ ] P3.3 — Executar a suíte integrada final, obter revisão independente do conjunto e registrar versão, commit e resultado publicado. Manter pendentes as integrações sem autorização.
+
+## Referências
+
+[Plano original](Prompt-revisado-Agent-Engineering-Framework.md) · [Confiabilidade](execution-reliability.md) · [Automação e limites das simulações](execution-automation.md) · [Resultados históricos](execution-reliability-validation.md)

@@ -2,6 +2,8 @@
 
 Local-first, language-neutral engineering behavior for AI agents. It keeps one versioned framework, thin harness adapters, technology profiles, and local project rules separate.
 
+[Checklist de evolução e próximas entregas](docs/checklist-evolucao.md)
+
 ## Layers and authority
 
 `Framework -> technology profile -> project rules` is loading order. Authority: `framework invariants -> project AGENTS.md -> current source -> ai-memory history`. Memory is historical evidence, never a rules engine.

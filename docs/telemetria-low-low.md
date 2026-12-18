@@ -65,3 +65,30 @@ Para estimar economia típica, alterne a ordem das versões em várias tarefas,
 mantendo critérios de aceite, modelo e ambiente. Inclua tentativas falhas e
 retrabalho no total de cada entrega. Não extrapole este resultado para tarefas
 que continuam exigindo revisão independente.
+
+## P0.1 — Despacho nativo completo em 18/12/2026
+
+Na versão a77ef9e, dois consumidores Git temporários começaram com uma
+função que devolvia n sem limitar o intervalo. O teste externo falhou nos
+dois antes da implementação. Cada consumidor recebeu uma tarefa T1 LOW/LOW,
+um checkpoint unit com focused-tests e escopo answer.py e verify.py.
+O fluxo usou init, state new, routing sync, continue --propose, aprovação,
+state dispatch, dispatch run e usage report. Não houve substituição do plano
+ou do processo da CLI. Os planos continham somente Developer.
+
+| CLI | Entrada sem cache | Saída | Raciocínio adicional | Cache lido | Total medido | Cobertura |
+|---|---:|---:|---:|---:|---:|---:|
+| Codex, gpt-5.6-luna | 31.865 | 651 | 0 | 174.681 | 207.197 | 1 de 2 |
+| OpenCode, big-pickle | 20.158 | 376 | 1.737 | 68.608 | 90.879 | 1 de 1 |
+
+A primeira tentativa do Codex selecionou gpt-5.5, recusado pela conta.
+O recibo FAIL não tinha contadores. Uma nova aprovação selecionou um
+modelo disponível. O total do Codex é parcial. Os valores medidos coincidiram
+com os contadores da sessão Codex concluída e da sessão OpenCode v2.
+O modelo foi conferido no ambiente nativo, sem alterar a atribuição do recibo.
+
+Nos dois casos o checkpoint passou, o estado terminou em passed sem ações
+pendentes e a repetição externa dos 301 casos passou. O teste foi executado
+com Python 3.14 e sem revisão adicional. Os modelos, ferramentas e contexto
+diferem do experimento anterior. Não usar estes números para calcular
+economia entre versões nem como estimativa de preço.

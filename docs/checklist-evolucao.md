@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P0.1.** Validar o fluxo LOW/LOW completo em consumidores temporários, usando o despacho real e os testes do consumidor.
+**Próxima entrega — P0.4.** Alinhar os adaptadores antes do teste de revisão independente.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -18,7 +18,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 
 ## P0 — Confirmar a entrega de ponta a ponta
 
-- [ ] P0.1 — Executar LOW/LOW no Codex e no OpenCode, da proposta ao fechamento, com plano real, um Developer, teste medido e recibo. Conferir os totais nativos sem substituir o carregamento do plano.
+- [x] P0.1 — Despachos reais LOW/LOW concluídos nas duas CLIs em 18/12/2026. [Resultados e cobertura parcial do Codex](telemetria-low-low.md)
 - [ ] P0.2 — Executar uma tarefa de risco médio nas duas CLIs. Confirmar modelos elegíveis distintos, revisão independente e bloqueio se o modelo efetivo não puder ser verificado.
 - [ ] P0.3 — Demonstrar que o Reviewer rejeita uma implementação com suíte verde e defeito conhecido. Corrigir, adicionar regressão e verificar o aceite da nova versão.
 - [ ] P0.4 — Alinhar instruções geradas, documentação de checkpoints e fluxo sem checkpoint com a política LOW/LOW. Confirmar que nenhum adaptador pede agente extra por padrão ou declara sucesso sem teste.

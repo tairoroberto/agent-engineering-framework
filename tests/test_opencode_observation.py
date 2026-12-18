@@ -44,7 +44,7 @@ class OpenCodeObservationTests(unittest.TestCase):
         summary, reply = observe_output("\n".join(map(json.dumps, events)))
         self.assertEqual(summary["timeToFirstTestMs"], 700)
         self.assertEqual(summary["observedInputTokens"], 30)
-        self.assertEqual(summary["observedReasoningTokens"], 8)
+        self.assertNotIn("observedReasoningTokens", summary)  # second step omitted this counter
         self.assertEqual(reply, "STATUS: PASS")
 
     def test_legacy_export_reads_assistant_parts(self):
@@ -61,3 +61,39 @@ class OpenCodeObservationTests(unittest.TestCase):
         result = observe_export(data)
         self.assertEqual(1, result["toolCalls"])
         self.assertEqual(500, result["timeToFirstTestMs"])
+
+class NativeUsageTests(unittest.TestCase):
+    def test_completed_session_overrides_partial_stream_only_for_same_consumer(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from state.opencode_observation import observe_output
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            db = root / 'opencode.db'
+            sid = 'ses_1234567890abcdef'
+            output = json.dumps({'type':'step_start', 'sessionID':sid, 'timestamp':1234})
+            self.assertFalse(db.exists())
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE session_v2(id,directory,time_created,time_idle,time_busy,tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write)')
+                conn.execute('INSERT INTO session_v2 VALUES (?, ?, 1200, 1300, NULL, 101, 12, 9, 44, 3)', (sid, str(root.resolve())))
+            conn.close()
+            info, _ = observe_output(output, root=root, database=db)
+            self.assertEqual((info['observedInputTokens'], info['observedOutputTokens'],
+                              info['observedReasoningTokens'], info['observedCacheReadTokens'],
+                              info['observedCacheWriteTokens']), (101,12,9,44,3))
+            self.assertNotIn(sid, json.dumps(info))
+            for path, stream in [(root/'other', output), (root, output.replace('1234','9999')),
+                                 (root, output+'\n'+output.replace(sid,sid+'b'))]:
+                info, _ = observe_output(stream, root=path, database=db)
+                self.assertNotIn('observedInputTokens', info)
+
+    def test_partial_unavailable_stream_and_repeated_finish(self):
+        start = json.dumps({"type": "step_start", "timestamp": 1000})
+        finish = json.dumps({"type": "step_finish", "part": {"id": "p1",
+                             "tokens": {"input": 10, "output": 4, "reasoning": 8}}})
+        info, _ = observe_output("\n".join([start, finish, finish]))
+        self.assertEqual(info["observedReasoningTokens"], 8)
+        self.assertEqual(info["observedInputTokens"], 10)
+        info, _ = observe_output("\n".join([start, finish, start]))
+        self.assertNotIn("observedInputTokens", info)

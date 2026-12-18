@@ -11,6 +11,12 @@ from state import child_process
 
 
 class ChildProcessTests(unittest.TestCase):
+    def test_subprocess_pwd_matches_consumer(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            result = child_process.supervise([sys.executable, '-c', 'import os; print(os.environ["PWD"])'], root, 5)
+            self.assertEqual(str(root), result.stdout.strip())
+
     def test_timeout_returns_failure_and_reaps(self):
         value = child_process.supervise([sys.executable, '-c', 'import time; time.sleep(10)'], Path.cwd(), 1)
         self.assertEqual(124, value.returncode)

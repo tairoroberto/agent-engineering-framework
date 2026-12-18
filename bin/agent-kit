@@ -3572,6 +3572,7 @@ def command_usage(args: argparse.Namespace) -> None:
     for task, totals in sorted(value["tasks"].items()):
         print(f"TASK {task}: samples={totals['tokenSamples']}/{totals['runs']} "
               f"input={totals['inputTokens']} output={totals['outputTokens']} cache={totals['cacheTokens']} "
+              f"processed={totals['processedTokens']} processedSamples={totals['processedSamples']}/{totals['runs']} "
               f"costSamples={totals['costSamples']}/{totals['runs']}")
 
 

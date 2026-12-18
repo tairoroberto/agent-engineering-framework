@@ -1611,7 +1611,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
             completed = None
         failure = classify_availability_failure(output) if completed is not None and completed.returncode else None
         attempt = {"model": route["model"], "harness": route["harness"], "result": "availability_failure" if failure else "completed"}
-        observation, reply = opencode_observation.observe_output(completed.stdout) if completed is not None and route["harness"] == "opencode" else (None, "")
+        observation, reply = opencode_observation.observe_output(completed.stdout, root=root) if completed is not None and route["harness"] == "opencode" else (None, "")
         if observation is not None:
             attempt["observation"] = observation
         attempts.append(attempt)
@@ -1771,6 +1771,8 @@ def record_receipt(
         "inputTokens": input_tokens,
         "outputTokens": output_tokens,
         "cacheTokens": cache_tokens,
+        "reasoningTokens": (observation or {}).get("observedReasoningTokens"),
+        "cacheWriteTokens": (observation or {}).get("observedCacheWriteTokens"),
         "costMicrounits": cost_microunits,
         "result": result,
         "gates": gates,
@@ -1819,6 +1821,18 @@ def record_receipt(
     return compact
 
 
+def processed_tokens(event: dict) -> int | None:
+    """Codex includes reasoning in output. OpenCode counts it separately."""
+    fields = ["inputTokens", "outputTokens", "cacheTokens"]
+    if event.get("harness") == "opencode":
+        fields.extend(["reasoningTokens", "cacheWriteTokens"])
+    elif event.get("harness") != "codex":
+        return None
+    if all(type(event.get(k)) is int and event[k] >= 0 for k in fields):
+        return sum(event[k] for k in fields)
+    return None
+
+
 def usage_report(root: Path) -> dict[str, Any]:
     totals: dict[str, dict[str, int]] = {}
     roles: dict[str, dict[str, int]] = {}
@@ -1864,14 +1878,18 @@ def usage_report(root: Path) -> dict[str, Any]:
                 continue
             model = str(event.get("model") or "unknown")
             task = f"{feature or 'unknown'}/{event.get('task') or 'unknown'}"
+            processed = processed_tokens(event)
             for groups, name in ((totals, model), (tasks, task)):
                 total = groups.setdefault(name, dict.fromkeys((
-                    "runs", "inputTokens", "outputTokens", "cacheTokens",
-                    "costMicrounits", "costSamples", "tokenSamples"), 0))
+                    "runs", "inputTokens", "outputTokens", "cacheTokens", "reasoningTokens", "cacheWriteTokens",
+                    "costMicrounits", "costSamples", "tokenSamples", "processedTokens", "processedSamples"), 0))
                 total["runs"] += 1
+                if processed is not None:
+                    total["processedTokens"] += processed
+                    total["processedSamples"] += 1
                 if all(type(event.get(k)) is int and event[k] >= 0 for k in ("inputTokens", "outputTokens")):
                     total["tokenSamples"] += 1
-                for field in ("inputTokens", "outputTokens", "cacheTokens", "costMicrounits"):
+                for field in ("inputTokens", "outputTokens", "cacheTokens", "reasoningTokens", "cacheWriteTokens", "costMicrounits"):
                     if type(event.get(field)) is int and event[field] >= 0:
                         total[field] += event[field]
                         if field == "costMicrounits":

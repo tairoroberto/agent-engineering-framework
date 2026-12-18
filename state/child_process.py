@@ -1,6 +1,7 @@
 """Bound a harness process group, including descendants, before releasing ownership."""
 
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
@@ -33,6 +34,7 @@ def supervise(argv: list[str], root, timeout: int):
         for signum in (signal.SIGTERM, signal.SIGHUP):
             previous[signum] = signal.signal(signum, terminate)
     process = subprocess.Popen([sys.executable, __file__, str(timeout), *argv], cwd=root,
+                               env={**os.environ, "PWD": str(Path(root).resolve())},
                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                start_new_session=True)
     try:

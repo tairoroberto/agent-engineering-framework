@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 import posixpath
 import re
 import shlex
@@ -84,6 +88,7 @@ def observed_tokens(tokens: Any) -> dict[str, int]:
         "observedInputTokens": tokens.get("input"),
         "observedOutputTokens": tokens.get("output"),
         "observedReasoningTokens": tokens.get("reasoning"),
+        "observedCacheWriteTokens": cache.get("write") if isinstance(cache, dict) else None,
         "observedCacheReadTokens": cache.get("read") if isinstance(cache, dict) else None,
     }
     return {key: value for key, value in fields.items() if type(value) is int and value >= 0}
@@ -113,11 +118,38 @@ def observe_export(data: dict[str, Any]) -> dict[str, Any]:
     return {**summary, **observed_tokens(info.get("tokens"))}
 
 
-def observe_output(output: str) -> tuple[dict[str, Any] | None, str]:
+def native_usage(root: Path, database: Path | None, session: str, started: int) -> dict:
+    """OpenCode v2 may omit the last step_finish. Read counters only."""
+    if not re.fullmatch(r"ses_[a-zA-Z0-9_-]{10,100}", session):
+        return {}
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    db = database or data / "opencode/opencode.db"
+    try:
+        if not db.is_absolute() or db.is_symlink() or not db.is_file():
+            return {}
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as conn:
+            row = conn.execute(
+                "SELECT tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write "
+                "FROM session_v2 WHERE id=? AND directory=? AND time_busy IS NULL "
+                "AND ? BETWEEN time_created AND time_idle",
+                (session, str(root.resolve()), started)).fetchone()
+    except (OSError, sqlite3.Error, OverflowError):
+        return {}
+    if not row or any(type(n) is not int or n < 0 for n in row):
+        return {}
+    return {"observedInputTokens": row[0], "observedOutputTokens": row[1],
+            "observedReasoningTokens": row[2], "observedCacheReadTokens": row[3],
+            "observedCacheWriteTokens": row[4], "usageSource": "opencode-session-v2"}
+
+
+def observe_output(output: str, *, root: Path | None = None, database: Path | None = None) -> tuple[dict[str, Any] | None, str]:
     parts: list[dict[str, Any]] = []
     started_at = None
     usage: dict[str, int] = {}
     incomplete = set()
+    sessions = set()
+    starts = finishes = 0
+    seen_steps = set()
     reply = ""
     for line in output.splitlines():
         try:
@@ -126,8 +158,12 @@ def observe_output(output: str) -> tuple[dict[str, Any] | None, str]:
             continue
         if not isinstance(event, dict):
             continue
-        if started_at is None and event.get("type") == "step_start":
-            started_at = event.get("timestamp")
+        if isinstance(event.get("sessionID"), str):
+            sessions.add(event["sessionID"])
+        if event.get("type") == "step_start":
+            starts += 1
+            if started_at is None:
+                started_at = event.get("timestamp")
         part = event.get("part")
         if not isinstance(part, dict):
             continue
@@ -137,11 +173,22 @@ def observe_output(output: str) -> tuple[dict[str, Any] | None, str]:
         elif event.get("type") == "text" and isinstance(part.get("text"), str):
             reply = part["text"]
         elif event.get("type") == "step_finish":
+            step_id = part.get("id")
+            if isinstance(step_id, str):
+                if step_id in seen_steps:
+                    continue
+                seen_steps.add(step_id)
+            finishes += 1
             counts = observed_tokens(part.get("tokens"))
-            incomplete.update({"observedInputTokens", "observedOutputTokens", "observedCacheReadTokens"} - counts.keys())
+            incomplete.update({"observedInputTokens", "observedOutputTokens", "observedCacheReadTokens",
+                               "observedCacheWriteTokens", "observedReasoningTokens"} - counts.keys())
             for key, value in counts.items():
                 usage[key] = usage.get(key, 0) + value
     for key in incomplete:
         usage.pop(key, None)
+    if starts > finishes or len(sessions) > 1:
+        usage = {}
+    if root and len(sessions) == 1 and type(started_at) is int:
+        usage = native_usage(root, database, sessions.pop(), started_at) or usage
     observation = {**summarize(parts, started_at), **usage} if parts or usage or started_at is not None else None
     return observation, reply

@@ -718,6 +718,10 @@ A conclusão de uma execução não comprova o aceite da entrega. Os totais
 cobrem os recibos locais e as métricas registradas, sem estimar preços nem
 incluir automaticamente sessões externas ao despacho.
 
+Para comparar entregas, use `processedTokens` apenas se `processedSamples`
+for igual a `runs`. O [experimento LOW/LOW](telemetria-low-low.md) detalha
+a contagem por CLI, o acesso local aos contadores e os limites da comparação.
+
 Para consultar o mesmo estado em formato estruturado:
 
 ```bash

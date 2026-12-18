@@ -55,3 +55,13 @@ class DeliveryUsageTest(unittest.TestCase):
         partial, _ = opencode_observation.observe_output(step + '\n' + json.dumps(
             {'type':'step_finish','part':{'tokens':{'input':3}}}))
         self.assertEqual(activity.dispatch_tokens('opencode', '', partial), (6, None, None))
+
+    def test_processed_tokens_follow_native_counter_semantics(self):
+        self.write(dict(inputTokens=40, outputTokens=10, cacheTokens=20, reasoningTokens=4),
+                   dict(harness="opencode", inputTokens=40, outputTokens=10, cacheTokens=20,
+                        reasoningTokens=4, cacheWriteTokens=3),
+                   dict(harness="opencode", inputTokens=40, outputTokens=10))
+        task = activity.usage_report(self.root)["tasks"]["a/T1"]
+        self.assertEqual(task["processedTokens"], 70 + 77)
+        self.assertEqual(task["processedSamples"], 2)
+        self.assertEqual(task["runs"], 3)

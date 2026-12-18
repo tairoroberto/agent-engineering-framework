@@ -1,14 +1,14 @@
 # Local task commits
 
 Approval to implement a task authorizes one local atomic commit after its
-required gates and independent review pass and canonical status is `passed`.
+required gates and any required independent review pass and canonical status is `passed`.
 An explicit project or user prohibition still wins. This authorization never
 extends to push, PR creation, merge, deploy, force push or history rewriting.
 
 - Commit only in a dedicated task/delivery branch in an isolated worktree.
   Never commit automatically in the user's primary worktree, on a protected
   branch, in detached HEAD or while an integration conflict is unresolved.
-- The Orchestrator confirms Developer Closure, independent Reviewer approval,
+- The Orchestrator confirms Developer Closure, any required Reviewer approval,
   required QA and current-source evidence before authorizing the commit.
   A passing test run alone is not review approval. Read-only roles never commit.
 - Inspect status, the intended diff, staged diff and recent commit style.

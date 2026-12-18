@@ -48,7 +48,7 @@ class ExecutionPolicyTests(unittest.TestCase):
         catalog.write_catalog(self.root, {'schemaVersion': 1, 'harnesses': harnesses, 'fingerprint': catalog.fingerprint(harnesses)})
         self.feature = self.root / '.specs/features/sample'
         self.feature.mkdir(parents=True)
-        (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n')
+        (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: MEDIUM\n**Risk**: LOW\n')
         self.sync_state()
 
     def sync_state(self):
@@ -211,11 +211,30 @@ class ExecutionPolicyTests(unittest.TestCase):
         self.assertEqual('WaitingForCapacity', result['kind'])
         self.assertEqual(2, len(result['attempts']))
 
-    def test_ac6_two_roles_by_default_even_for_high_risk(self):
-        for risk in routing.RISKS:
-            (self.feature / 'tasks.md').write_text(f'### T1: update document\n**Complexity**: LOW\n**Risk**: {risk}\n')
-            proposal = self.proposal()
-            self.assertEqual(['orchestrator', 'developer', 'reviewer'], [value['role'] for value in proposal['roles']])
+    def test_only_low_low_has_one_role_and_required_tests(self):
+        for complexity in ('LOW', 'MEDIUM', 'HIGH'):
+            for risk in routing.RISKS:
+                with self.subTest(complexity=complexity, risk=risk):
+                    route = {'class': {'complexity': complexity, 'risk': risk}, 'verify': ['focused-tests']}
+                    roles = [item[0] for item in activity.role_contracts('continue', route)]
+                    expected = ['developer'] if complexity == risk == 'LOW' else ['orchestrator', 'developer', 'reviewer']
+                    self.assertEqual(expected, roles)
+        (self.feature / 'state.json').unlink()
+        (self.feature / 'tasks.md').write_text('### T1: small change\n**Complexity**: LOW\n**Risk**: LOW\n')
+        self.sync_state()
+        proposal = self.proposal()
+        self.assertIn('focused-tests', proposal['verification'])
+        self.assertNotIn('reviewer', proposal['verification'])
+        plan = activity.approve_proposal(self.root, proposal['proposalId'], [])
+        self.assertEqual(['developer'], [r['role'] for r in plan['roles']])
+        with self.assertRaisesRegex(ValueError, 'not approved'):
+            activity.run_dispatch(self.root, plan['planId'], 'reviewer', dry_run=True)
+
+        with patch.object(routing.state_tool, 'repository_root', return_value=self.root):
+            routing.command_reclassify('sample', 'T1', 'risk', 'MEDIUM', 'changed scope')
+        with self.assertRaisesRegex(ValueError, 'PLAN_STALE'):
+            activity.load_plan(self.root, plan['planId'], allow_state_change=True)
+        self.assertIn('reviewer', [r['role'] for r in self.proposal()['roles']])
 
     def test_ac6_explicit_and_persisted_qa_are_preserved(self):
         (self.feature / 'tasks.md').write_text('### T1: update document\n**Complexity**: LOW\n**Risk**: LOW\n**Verification**: qa-adversarial\n')

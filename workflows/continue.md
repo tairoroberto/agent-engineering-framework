@@ -15,7 +15,7 @@ Intent: resume a feature or engineering task without repeating reliable discover
 8. A harness cannot execute another harness's agents. If the requested provider is unavailable in the active harness, record a compact handoff with the selected provider and resume in the appropriate harness; do not pretend to dispatch it locally or choose a different provider.
 9. Verify before claiming completion. After a relevant source change, the Developer returns fresh evidence and the Orchestrator recreates closure. Do not rerun an identical gate against unchanged scoped source; a repeated failure/no-progress or exhausted review budget is `blocked` plus `human_escalation`, not another automatic cycle. If work remains, leave a compact protocol handoff; never transfer transcripts or reasoning.
 
-After current gates, independent review and required QA pass, mark each task
+After current gates, required independent review and required QA pass, mark each task
 `passed` and commit it atomically under `core/commits.md` in an isolated task
 branch. Do not reconstruct historical commits from mixed changes. Push, PR,
 merge and deploy remain separately authorized.

@@ -15,6 +15,49 @@ class CheckpointPipelineTests(unittest.TestCase):
         manifest.write_text(manifest.read_text() + "\n[quality.checkpoints.ready]\n"
                             + f"gates = {json.dumps(names or ['check'])}\n")
 
+    def fast_task(self):
+        self.configure_pipeline()
+        state = state_tool.load("example")
+        state["tasks"]["T1"].update(complexity="LOW", risk="LOW", requiredVerification=["fast-gates", "focused-tests"])
+        state_tool.save("example", state)
+
+    def test_fast_requires_real_tests_and_closes_without_review(self):
+        self.fast_task()
+        result = execution.run_task_checkpoint(self.root, "example", "T1", "ready")
+        self.assertEqual("complete", result["next"])
+        state = state_tool.load("example")
+        self.assertEqual("passed", state["tasks"]["T1"]["status"])
+        self.assertEqual([], state["checkpoint"]["pendingActions"])
+        self.assertNotIn("reviewer", state["gates"])
+
+        directory = self.root / ".specs/features/example"
+        (directory / "tasks.md").write_text(
+            "### T1: Check source\n**Complexity**: LOW\n**Risk**: LOW\n**Status**: Passed\n")
+        stamp = state_tool.now()
+        state["gates"]["protocol"] = {"result": "PASS", "at": stamp, "command": "verify", "evidence": "source.txt:1"}
+        (directory / "validation.md").write_text(f"Verdict: PASS\nDate: {stamp}\nsource.txt:1\n")
+        self.assertEqual([], state_tool.completion_errors("example", state))
+        self.source.write_text("changed after tests")
+        self.assertTrue(any("Developer PASS" in e for e in state_tool.completion_errors("example", state)))
+
+    def test_fast_failure_never_completes(self):
+        import sys
+        self.fast_task()
+        self.configure([sys.executable, "-c", "raise SystemExit(1)"])
+        manifest = self.root / ".agent-framework.toml"
+        manifest.write_text(manifest.read_text() + '\n[quality.checkpoints.ready]\ngates = ["check"]\n')
+        result = execution.run_task_checkpoint(self.root, "example", "T1", "ready")
+        self.assertEqual("FAIL", result["result"])
+        self.assertNotEqual("passed", state_tool.load("example")["tasks"]["T1"]["status"])
+
+    def test_fast_lint_alone_cannot_close(self):
+        self.fast_task()
+        manifest = self.root / ".agent-framework.toml"
+        manifest.write_text(manifest.read_text().replace("focused-tests", "lint"))
+        with self.assertRaisesRegex(ValueError, "TEST_GATE_REQUIRED"):
+            execution.run_task_checkpoint(self.root, "example", "T1", "ready")
+        self.assertNotEqual("passed", state_tool.load("example")["tasks"]["T1"]["status"])
+
     def test_pipeline_success_creates_recoverable_closure_not_review(self):
         self.configure_pipeline()
         value = execution.run_task_checkpoint(self.root, "example", "T1", "ready")

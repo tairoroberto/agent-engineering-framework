@@ -365,6 +365,8 @@ def catalog_models(lock: dict[str, Any], harness: str, provider: str | set[str])
 
 def role_contracts(workflow: str, route: dict[str, Any]) -> list[tuple[str, str, str]]:
     # Complexity/risk change verification and capabilities, not default cost tier.
+    if workflow != "review" and routing.state_tool.single_agent(route["class"], route["verify"]):
+        return [("developer", "modelClasses", "cost-first")]
     contracts: list[tuple[str, str, str]] = [("orchestrator", "modelClasses", "capability-first")]
     if workflow != "review":
         contracts.append(("developer", "modelClasses", "cost-first"))
@@ -814,7 +816,8 @@ def create_proposal(
         if any(value["id"] == native_id and value.get("provider") == "openai"
                for value in catalog_models(lock, harness, scope)):
             orchestrator_model = native_id
-    if orchestrator_model and orchestrator_model not in {value["id"] for value in catalog_models(lock, harness, scope)}:
+    contracts = role_contracts(workflow, route)
+    if len(contracts) > 1 and orchestrator_model and orchestrator_model not in {value["id"] for value in catalog_models(lock, harness, scope)}:
         raise ValueError("ORCHESTRATOR_UNAVAILABLE: configured model is outside the available authorized provider scope")
     roles = [
         proposal_role(
@@ -823,7 +826,7 @@ def create_proposal(
             tuple(value for value in route.get("capabilities", []) if value in {"coding", "tools", "reasoning", "structured_output"}) if role == "developer" else (),
             provider_order,
         )
-        for role, family, floor in role_contracts(workflow, route)
+        for role, family, floor in contracts
     ]
     for role in roles:
         if role["role"] == "orchestrator":
@@ -1216,6 +1219,9 @@ def load_plan(root: Path, plan_id: str, *, allow_state_change: bool = False) -> 
         state_path = root / ".specs/features" / str(plan["feature"]) / "state.json"
         if state_path.is_file():
             task = read_json(state_path, "feature state").get("tasks", {}).get(plan["task"], {})
+            if (routing.state_tool.single_agent(plan.get("taskClass") or {}, plan.get("verification", []))
+                    and any(task.get(key) not in {None, "LOW"} for key in ("complexity", "risk"))):
+                raise ValueError("PLAN_STALE: single-agent classification changed")
             required = routing.preserve_verification([], task)
             if set(required) - set(plan.get("verification", [])):
                 raise ValueError("PLAN_STALE: required acceptance changed; approve a new proposal")
@@ -1638,6 +1644,9 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if role == "developer" and checkpoint_name:
             load_plan(root, plan_id, allow_state_change=True)
         task_checkpoint = run_dispatch_checkpoint(root, plan, checkpoint_name) if role == "developer" and checkpoint_name else None
+        if role == "developer" and not task_checkpoint and routing.state_tool.single_agent(
+                plan.get("taskClass") or {}, plan.get("verification", [])):
+            task_checkpoint = {"result": "BLOCKED", "reason": "TEST_GATE_REQUIRED"}
         checkpoint_passed = task_checkpoint is None or task_checkpoint.get("result") == "PASS"
         dispatch_result = "DONE" if checkpoint_passed else "FAIL" if task_checkpoint.get("result") == "FAIL" else "BLOCKED"
         review_kind = None
@@ -1667,7 +1676,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if task_checkpoint is not None:
             result.update({"checkpoint": task_checkpoint, "result": dispatch_result,
                            "kind": "DispatchCompleted" if checkpoint_passed else "TaskCheckpointFailed",
-                           "next": "independent-review" if checkpoint_passed else "reconcile-checkpoint"})
+                           "next": task_checkpoint.get("next", "independent-review") if checkpoint_passed else "reconcile-checkpoint"})
         if role == "developer" and (report := developer_report(reply)):
             result["developerReport"] = report
         return result

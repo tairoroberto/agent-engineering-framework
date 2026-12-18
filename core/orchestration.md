@@ -9,7 +9,7 @@ These are proportional instructions, not new workflow states or dispatch policy:
 
 | Behavior | Existing classification | Execution |
 | --- | --- | --- |
-| FAST | LOW complexity and LOW risk | One Developer, minimal context, focused tests, no additional worktree by default; independent review when existing policy requires it. |
+| FAST | LOW complexity and LOW risk | One Developer only. Require a measured focused-tests or required-tests PASS. Preserve explicit or previously required review and QA. |
 | STANDARD | Other known classifications below HIGH risk | Proportional TLC, Developer and Reviewer, one initial review, focused tests; worktree only for a concrete isolation or commit requirement. |
 | CRITICAL | HIGH or CRITICAL risk | Complete specification, isolated worktree, required quality gates, independent Reviewer; QA only when acceptance requires it. |
 
@@ -43,7 +43,7 @@ closure compact: changed behavior, relevant evidence and actual blockers only.
 Dispatch includes goal, bounded ownership, dependencies, expected evidence, verification gate, write/commit authority. Orchestrator alone reconciles shared task state and integrates results. Subagents never redefine scope.
 
 Approved implementation includes conditional local task-commit authority under
-`core/commits.md`: current gates + independent review + `passed`, then one atomic
+`core/commits.md`: current gates + required review + `passed`, then one atomic
 commit in an isolated task/delivery branch. Primary/protected branches and remote
 actions are not authorized. Never absorb mixed-owner work into a checkpoint.
 

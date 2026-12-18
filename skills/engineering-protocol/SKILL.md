@@ -6,7 +6,7 @@ description: Shared, project-agnostic engineering orchestration for Codex and Op
 # Engineering protocol
 
 Approved task implementation authorizes local atomic commits only after gates,
-independent review, required QA and `passed`. Read `../../core/commits.md` before
+required independent review, required QA and `passed`. Read `../../core/commits.md` before
 committing. Use an isolated task/delivery branch, stage only owned paths, include
 task status, and never commit in the primary/protected branch. Remote actions
 still require explicit approval; read-only roles never commit.
@@ -33,8 +33,8 @@ runtime on delegated work. A gate decision reuses only an identical PASS
 for the same task boundary, source, kind, and command; it escalates an identical
 FAIL instead of retrying it. Reviewer returns one `BLOCKER`/`MAJOR`/`MINOR`
 batch. The state execution policy, not a harness turn limit, bounds review/fix
-and no-progress loops. Developer + one different, stronger Reviewer is the
-formal default; Reviewer includes adversarial analysis. QA is conditional on explicit/persisted task/project acceptance
+and no-progress loops. Use one Developer with mandatory tests for LOW/LOW unless stronger checks apply.
+All other work requires a different, stronger Reviewer; Reviewer includes adversarial analysis. QA is conditional on explicit/persisted task/project acceptance
 and only runs non-mutating verification.
 
 Execution default: after plan/task approval, continue ready tasks without

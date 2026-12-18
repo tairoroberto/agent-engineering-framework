@@ -286,6 +286,8 @@ def run_task_checkpoint(root: Path, feature: str, task_id: str, name: str) -> di
     if any(scope != scopes[0] for scope in scopes[1:]):
         raise ValueError("CHECKPOINT_SCOPE_MISMATCH: all gates must cover the same task boundary")
     kinds = [item["kind"] for item in definitions]
+    if state_tool.single_agent(task) and not state_tool.TEST_GATE_KINDS.intersection(kinds):
+        raise ValueError("TEST_GATE_REQUIRED: include focused-tests or required-tests")
     if len(set(kinds)) != len(kinds):
         raise ValueError("CHECKPOINT_KIND_DUPLICATE: one command per required gate kind")
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
@@ -315,6 +317,9 @@ def run_task_checkpoint(root: Path, feature: str, task_id: str, name: str) -> di
         for path in scopes[0]:
             details.extend(["--scope", path])
         state_tool.command_developer_close(feature, task_id, details)
+        if state_tool.load(feature)["tasks"][task_id]["status"] == "passed":
+            checkpoint(root, feature, task_id, scopes[0], [])
+            return {"result": "PASS", "gateIds": gate_ids, "next": "complete"}
         checkpoint(root, feature, task_id, scopes[0], ["independent-review"])
         return {"result": "PASS", "gateIds": gate_ids, "next": "independent-review"}
 

@@ -128,7 +128,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
             }
             proposal = activity.create_proposal(root, manifest, "continue", "T008", "openai", "opencode")
             plan = activity.approve_proposal(root, proposal["proposalId"], [])
-            receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", plan["roles"][1]["model"], 11, 7, 3, 5, [], manifest=manifest)
+            receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", next(r["model"] for r in plan["roles"] if r["role"] == "developer"), 11, 7, 3, 5, [], manifest=manifest)
             audit = [json.loads(line) for line in (root / manifest["decision"]["audit_path"]).read_text().splitlines()]
             self.assertEqual(2, len(audit))
             self.assertEqual(audit[0]["correlationId"], audit[1]["correlationId"])
@@ -143,7 +143,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
             self.assertIn(activity._decision_correlation_key(proposal), lookup)
             lookup_text = (root / activity.DECISION_CORRELATIONS).read_text()
             (root / activity.DECISION_CORRELATIONS).write_text("{}\n", encoding="utf-8")
-            orphan_receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", plan["roles"][1]["model"], 11, 7, 3, 5, [], manifest=manifest)
+            orphan_receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", next(r["model"] for r in plan["roles"] if r["role"] == "developer"), 11, 7, 3, 5, [], manifest=manifest)
             self.assertEqual(set(receipt), set(orphan_receipt))
             self.assertEqual({key: value for key, value in receipt.items() if key != "at"},
                              {key: value for key, value in orphan_receipt.items() if key != "at"})
@@ -156,7 +156,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
             (root / activity.DECISION_CORRELATIONS).write_text(lookup_text, encoding="utf-8")
             observation = next((root / ".agent-managed/runtime/decision-observations").glob("*.json"))
             observation.unlink()
-            activity.record_receipt(root, plan["planId"], "developer", "DONE", plan["roles"][1]["model"], None, None, None, None, [], manifest=manifest)
+            activity.record_receipt(root, plan["planId"], "developer", "DONE", next(r["model"] for r in plan["roles"] if r["role"] == "developer"), None, None, None, None, [], manifest=manifest)
             audit = [json.loads(line) for line in (root / manifest["decision"]["audit_path"]).read_text().splitlines()]
             self.assertTrue(audit[-1]["orphanedPreObservation"])
 
@@ -172,7 +172,7 @@ class ActivityDecisionShadowTests(unittest.TestCase):
             manifest = {"harnesses": ["opencode"], "decision": {"enabled": False}}
             proposal = activity.create_proposal(root, manifest, "continue", "T008", "openai", "opencode")
             plan = activity.approve_proposal(root, proposal["proposalId"], [])
-            receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", plan["roles"][1]["model"], None, None, None, None, [], manifest=manifest)
+            receipt = activity.record_receipt(root, plan["planId"], "developer", "DONE", next(r["model"] for r in plan["roles"] if r["role"] == "developer"), None, None, None, None, [], manifest=manifest)
             self.assertEqual({"ModelProposal", "DispatchPlan"}, {proposal["kind"], plan["kind"]})
             self.assertEqual("DispatchReceipt", receipt["kind"])
             runtime_files = {path.relative_to(root).as_posix() for path in (root / ".agent-managed/runtime").rglob("*") if path.is_file()}

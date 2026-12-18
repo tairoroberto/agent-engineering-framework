@@ -901,6 +901,15 @@ def evidence_time(value: Any) -> datetime | None:
         return None
 
 
+def single_agent(task: dict, verification: list | None = None) -> bool:
+    """Only newly routed LOW/LOW work without stronger obligations qualifies."""
+    checks = task.get("requiredVerification", []) if verification is None else verification
+    return (task.get("complexity") == task.get("risk") == "LOW"
+            and isinstance(checks, list) and "focused-tests" in checks
+            and not task.get("qaRequired")
+            and not any("review" in item or item.startswith("qa-") for item in checks))
+
+
 def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
     """Structural closure guard, not proof of evidence authorship or authenticity."""
     routing = None
@@ -935,14 +944,14 @@ def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
         # A feature-level review that ended PASS covers every task's Reviewer
         # requirement; otherwise each task needs its own recorded review round.
         feature_review_passed = isinstance(state.get("featureReview"), dict) and state["featureReview"].get("status") == "PASS"
-        if {"reviewer", "independent-reviewer"} & set(required) and not feature_review_passed and not (
+        if not single_agent(task) and not feature_review_passed and not (
             isinstance(task.get("reviewIteration"), int) and task["reviewIteration"] >= 1
         ):
             errors.append(f"ready_for_pr requires a recorded review round for {task_id}")
         feature_review = state.get("featureReview", {})
         feature_coverage_current = (feature_review_passed and isinstance(closure, dict)
                                     and feature_review.get("boundaryFingerprint") == feature_review_boundary(state))
-        if {"reviewer", "independent-reviewer"} & set(required) and not feature_coverage_current:
+        if not single_agent(task) and not feature_coverage_current:
             reviews = [receipt for receipt in state.get("gates", {}).values()
                        if isinstance(receipt, dict) and receipt.get("task") == task_id and receipt.get("role") == "reviewer"]
             latest_review = max(reviews, key=lambda receipt: str(receipt.get("at", "")), default={})
@@ -961,12 +970,14 @@ def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
                         finding.get("severity") in {"BLOCKER", "MAJOR"}
                         for finding in task["convergence"]["reviewFindings"])):
                 errors.append(f"ready_for_pr requires current successful review for {task_id}")
-        if task.get("risk") in {"HIGH", "CRITICAL"}:
+        if single_agent(task) or task.get("risk") in {"HIGH", "CRITICAL"}:
             test_pass = False
             try:
                 if isinstance(closure, dict) and closure.get("status") == "VERIFIED":
                     scope = normalized_scope(closure.get("scope", []))
                     source = source_fingerprint(scope)
+                    if single_agent(task) and closure.get("manifestFingerprint") != source_fingerprint([".agent-framework.toml"]):
+                        raise ValueError("stale test configuration")
                     if source == closure.get("sourceFingerprint"):
                         for kind in TEST_GATE_KINDS:
                             if kind not in closure.get("requiredGates", []):
@@ -977,6 +988,7 @@ def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
                             gate_id, receipt = latest
                             if (
                                 gate_id not in closure.get("gateIds", [])
+                                or (single_agent(task) and receipt.get("manifestFingerprint") != closure.get("manifestFingerprint"))
                                 or receipt.get("role") != "developer"
                                 or receipt.get("result") != "PASS"
                                 or receipt.get("scope") != scope
@@ -1010,7 +1022,9 @@ def completion_errors(feature: str, state: dict[str, Any]) -> list[str]:
             item for value in task_records for item in value.get("requiredVerification", [])
             if isinstance(item, str)
         }
-        required_gate_names = ["protocol", "reviewer"]
+        required_gate_names = ["protocol"]
+        if len(task_records) != len(tasks) or not all(map(single_agent, task_records)):
+            required_gate_names.append("reviewer")
         if "full-gates" in all_verification:
             required_gate_names.insert(0, "full")
         if any(value.get("qaRequired") is True for value in task_records) or any(item.startswith("qa-") for item in all_verification):
@@ -1368,6 +1382,16 @@ def command_developer_close(feature: str, task_id: str, details: list[str]) -> N
         if receipt.get("role") != "developer" or receipt.get("result") not in {"PASS", "SKIP"}:
             fail(f"developer closure requires Developer {kind} PASS/SKIP")
         gate_ids.append(gate_id)
+    direct = single_agent(task)
+    if direct:
+        if not any(state["gates"][gate]["result"] == "PASS" and kind in TEST_GATE_KINDS
+                   and state["gates"][gate].get("manifestFingerprint")
+                   for kind, gate in zip(required, gate_ids)):
+            fail("TEST_GATE_REQUIRED: LOW/LOW requires a measured passing test for current source")
+        if (task.get("status") in {"blocked", "escalated", "reviewing", "qa"}
+                or any(f["severity"] in {"BLOCKER", "MAJOR"}
+                       for f in task.get("convergence", {}).get("reviewFindings", []))):
+            fail("Resolve outstanding review or blocker before closure")
     convergence = convergence_record(task)
     convergence["developerClosure"] = {
         "status": "VERIFIED",
@@ -1384,9 +1408,9 @@ def command_developer_close(feature: str, task_id: str, details: list[str]) -> N
         if any(receipt["manifestFingerprint"] != manifest_source for receipt in measured):
             fail("developer closure requires current gate configuration")
         convergence["developerClosure"]["manifestFingerprint"] = manifest_source
-    task["status"] = "gates"
+    task["status"] = "passed" if direct else "gates"
     task["blockReason"] = None
-    state["phase"] = "gates"
+    state["phase"] = "ready" if direct else "gates"
     state["currentTask"] = task_id
     state["lastHarness"] = "human"
     state["lastAgent"] = "developer"

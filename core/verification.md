@@ -5,7 +5,7 @@ integration. Earlier full runs need an explicit mandatory gate or a concrete
 shared-contract, security or regression reason; record it once. A later change
 invalidates only evidence covering that change. Re-review corrected deltas;
 expand scope only for a changed shared contract or acceptance requirement.
-Keep one initial independent review. Use the existing convergence ledger and
+Keep one initial independent review outside the single-agent path. Use the existing convergence ledger and
 automatic-fix counter: at most three correction attempts, with an earlier stop
 on identical source/gate/failure or no progress. Never create another counter
 or relax mandatory security acceptance to fit this budget.
@@ -78,7 +78,15 @@ The Orchestrator must retain the scoped PASS/FAIL evidence and schedule the
 unrelated task or a clean-worktree gate separately. If ownership cannot be
 shown, treat the gate as BLOCKED rather than guessing.
 
-Default formal execution is Developer -> fresh independent Reviewer -> closure.
+For LOW complexity and LOW risk, use one Developer with no separate
+Orchestrator or Reviewer dispatch. Require a passing focused-tests or
+required-tests gate against current source. For tracked work, use a measured
+task checkpoint. Without test evidence leave the task open. For an untracked
+inline change run the relevant test directly and report the command and result.
+Never treat a successful model exit as test evidence. Preserve explicit review,
+QA, and existing stronger obligations. A requested review remains independent.
+
+All other implementation tasks require Developer -> fresh independent Reviewer -> closure.
 Developer executes selected tests and gates. Reviewer uses a different model
 with higher explicit review capability or a project-approved stronger pair;
 price and model names are not capability evidence. Its single review includes

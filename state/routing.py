@@ -289,6 +289,9 @@ def route_task(task: TaskDefinition, execution: dict[str, Any], policy: dict[str
             model_index = min(model_index + upgrade, len(MODEL_CLASS_ORDER) - 1)
         model_class = MODEL_CLASS_ORDER[model_index]
     verification = list(policy["riskVerification"][risk])
+    if complexity == risk == "LOW":
+        verification = [item for item in verification if item != "reviewer"]
+        verification.append("focused-tests")
     if risk in {"HIGH", "CRITICAL"}:
         for capability in (*task.capabilities, *task.domains):
             specialist = policy["specialistReview"].get(capability)
@@ -513,6 +516,8 @@ def command_reclassify(feature: str, task_id: str, field: str, value: str, reaso
     current["reclassificationReasons"] = reasons
     current["reclassificationReason"] = reason
     route = route_task(tasks[task_id], execution, policy, complexity=current["complexity"], risk=current["risk"])
+    route["verify"] = preserve_verification(route["verify"], current)
+    current["requiredVerification"] = route["verify"]
     current["modelClass"] = route["exec"]["modelClass"]
     state_tool.save(feature, state)
     return {"task": task_id, "field": field, "from": before, "to": value, "reason": reason, "route": route}

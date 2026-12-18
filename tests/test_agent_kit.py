@@ -1078,7 +1078,7 @@ class AgentKitTest(unittest.TestCase):
             feature = root / ".specs" / "features" / "sample"
             feature.mkdir(parents=True)
             tasks = feature / "tasks.md"
-            tasks.write_text("### T33: update documentation copy\n", encoding="utf-8")
+            tasks.write_text("### T33: update documentation copy\n**Complexity**: MEDIUM\n**Risk**: LOW\n", encoding="utf-8")
             self.sync_feature(root, "sample")
 
             proposed = self.run_cli(
@@ -1253,7 +1253,8 @@ class AgentKitTest(unittest.TestCase):
             result = json.loads(self.run_cli(
                 root, "dispatch", "run", "--plan", plan["planId"], "--role", "developer", "--json", env=env,
             ).stdout)
-            self.assertEqual("DispatchCompleted", result["kind"])
+            self.assertEqual("BLOCKED", result["result"])
+            self.assertEqual("TEST_GATE_REQUIRED", result["checkpoint"]["reason"])
             self.assertEqual(2, len(result["attempts"]))
             self.assertNotIn("capacity-waits", "\n".join(path.as_posix() for path in root.rglob("*")))
 
@@ -1433,7 +1434,7 @@ class AgentKitTest(unittest.TestCase):
             feature = root / ".specs/features/review-cap"
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text(
-                "### T1: review cap\n**Complexity**: LOW\n**Risk**: LOW\n**Where**: `source.txt`\n",
+                "### T1: review cap\n**Complexity**: LOW\n**Risk**: LOW\n**Verification**: reviewer\n**Where**: `source.txt`\n",
                 encoding="utf-8",
             )
             self.run_state(root, "new", "review-cap")
@@ -1511,7 +1512,7 @@ class AgentKitTest(unittest.TestCase):
             (feature / "tasks.md").write_text(
                 "### T1: implement design system text field and select\n"
                 "**Complexity**: LOW\n"
-                "**Risk**: LOW\n"
+                "**Risk**: LOW\n**Verification**: reviewer\n"
                 "**Where**: `lib/text_field.dart`\n"
                 "**Gates**: format, static-analysis, focused-tests\n",
                 encoding="utf-8",
@@ -1642,7 +1643,7 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual("human_escalation", state["phase"])
             self.assertEqual(1, state["metrics"]["tasks"]["T1"]["noProgressStops"])
 
-    def test_low_risk_plan_skips_qa_and_carries_developer_closure(self) -> None:
+    def test_explicit_low_risk_review_skips_qa_and_carries_developer_closure(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
             root.mkdir()
@@ -1652,7 +1653,7 @@ class AgentKitTest(unittest.TestCase):
             (root / "docs" / "copy.md").write_text("before\n", encoding="utf-8")
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text(
-                "### T1: update copy\n**Complexity**: LOW\n**Risk**: LOW\n"
+                "### T1: update copy\n**Complexity**: LOW\n**Risk**: LOW\n**Verification**: reviewer\n"
                 "**Where**: `docs/copy.md`\n**Gates**: focused-tests\n",
                 encoding="utf-8",
             )
@@ -1690,7 +1691,7 @@ class AgentKitTest(unittest.TestCase):
             source.write_text("class Field {}\n", encoding="utf-8")
             feature.mkdir(parents=True)
             (feature / "tasks.md").write_text(
-                "### T1: implement field selection\n**Complexity**: LOW\n**Risk**: LOW\n"
+                "### T1: implement field selection\n**Complexity**: LOW\n**Risk**: LOW\n**Verification**: reviewer\n"
                 "**Where**: `lib/field.dart`\n**Gates**: focused-tests\n",
                 encoding="utf-8",
             )

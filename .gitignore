@@ -2,3 +2,11 @@
 /.serena/
 /.specs/
 /.agent-managed/runtime/
+
+/.agent-framework.toml
+/.ai-memory.toml
+/.agent-managed/
+/.codex/
+/.opencode/
+__pycache__/
+.DS_Store

@@ -3156,7 +3156,7 @@ def command_status(args: argparse.Namespace) -> None:
         report = operational_status.collect(root, data.get("state", {}))
         usage = activity_runtime.usage_report(root)
         if usage.get("models"):
-            report["tokens"] = {"availability": "recorded", "models": usage["models"],
+            report["tokens"] = {"availability": "recorded", "models": usage["models"], "tasks": usage["tasks"],
                                "partial": usage.get("tokensUnknown", True),
                                "scope": "current worktree receipts; missing samples are unknown"}
         if usage.get("invalidEntries"):
@@ -3496,6 +3496,7 @@ def command_activity(args: argparse.Namespace) -> None:
             proposal = activity_runtime.create_proposal(
                 root, data, args.command, args.target, args.provider, args.harness,
                 trivial=getattr(args, "trivial", False),
+                developer_model=getattr(args, "developer_model", None),
             )
             if args.propose:
                 value = proposal
@@ -3568,6 +3569,10 @@ def command_usage(args: argparse.Namespace) -> None:
     print(f"USAGE: {sum(item['runs'] for item in value['models'].values())} run(s); costUnknown={str(value['costUnknown']).lower()}")
     for model, totals in sorted(value["models"].items()):
         print(f"- {model}: runs={totals['runs']} input={totals['inputTokens']} output={totals['outputTokens']} cache={totals['cacheTokens']} costMicrounits={totals['costMicrounits']}")
+    for task, totals in sorted(value["tasks"].items()):
+        print(f"TASK {task}: samples={totals['tokenSamples']}/{totals['runs']} "
+              f"input={totals['inputTokens']} output={totals['outputTokens']} cache={totals['cacheTokens']} "
+              f"costSamples={totals['costSamples']}/{totals['runs']}")
 
 
 def command_tasks(args: argparse.Namespace) -> None:
@@ -3737,6 +3742,8 @@ def main() -> None:
         activity.add_argument("--trivial", action="store_true", help="declare a LOW/LOW change with no feature folder; runs without tasks")
         activity.add_argument("--approve")
         activity.add_argument("--model", action="append", default=[])
+        if workflow == "review":
+            activity.add_argument("--developer-model", help="actual author model; binds review eligibility without opening a Developer role")
         activity.add_argument("--yes", action="store_true")
         activity.add_argument("--json", action="store_true")
         activity.set_defaults(func=command_activity)

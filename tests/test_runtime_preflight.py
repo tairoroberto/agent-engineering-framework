@@ -157,10 +157,11 @@ class RuntimePreflightTest(unittest.TestCase):
             config.mkdir(parents=True)
             (config / "developer-low.md").write_text("agent\n", encoding="utf-8")
             plan = {
-                "planId": "plan",
+                "planId": "plan", "proposalId": "proposal", "harness": "opencode",
                 "target": "T1",
                 "preflight": {"enabled": True, "requiredExecutables": []},
                 "roles": [{
+                    "modelClass": "standard", "requiredFloor": "standard", "reasoningEffort": "low",
                     "role": "developer", "model": "first", "provider": "openai",
                     "agent": "developer-low", "harness": "opencode",
                 }],
@@ -180,6 +181,8 @@ class RuntimePreflightTest(unittest.TestCase):
                               "agent": "developer-low", "harness": "missing"},
             ), patch.object(activity.child_process, "supervise", return_value=completed) as launch:
                 result = activity.run_dispatch(root, "plan", "developer")
+
+            self.assertEqual(activity.usage_report(root)["models"]["unknown"]["runs"], 1)
 
         self.assertEqual("PREFLIGHT_BLOCKED", result["kind"])
         self.assertEqual("HARNESS_MISSING", result["preflight"]["blockers"][0]["reason"])

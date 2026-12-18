@@ -574,10 +574,23 @@ def activity_inputs(root: Path, tasks_path: Path | None, catalog_lock: dict[str,
     }
 
 
-def retain_review_pair(roles: list[dict[str, Any]], pairs: dict[str, Any]) -> None:
+def retain_review_pair(roles: list[dict[str, Any]], pairs: dict[str, Any], developer_model: str | None = None) -> None:
     developer = next((value for value in roles if value["role"] == "developer"), None)
     reviewer = next((value for value in roles if value["role"] == "reviewer"), None)
     if reviewer and not developer:
+        if developer_model:
+            author = {"model": developer_model}
+            for candidate in reviewer["alternatives"]:
+                if candidate.get("eligible") and not review_pair(author, candidate, pairs):
+                    candidate["eligible"] = False
+                    candidate["disabledReason"] = "not an approved review pair for the actual Developer"
+            eligible = [candidate for candidate in reviewer["alternatives"] if candidate.get("eligible")]
+            if not eligible:
+                raise ValueError("REVIEW_PAIR_REQUIRED: no independent Reviewer for the actual Developer")
+            reviewer["recommended"] = eligible[0]
+            reviewer["crossHarnessAlternatives"] = [candidate for candidate in reviewer.get("crossHarnessAlternatives", [])
+                                                     if review_pair(author, candidate, pairs)]
+            return
         retain_standalone_reviewer(reviewer, pairs)
         return
     if not developer or not reviewer:
@@ -696,8 +709,16 @@ def create_proposal(
     provider: str | None,
     requested_harness: str | None,
     trivial: bool = False,
+    developer_model: str | None = None,
 ) -> dict[str, Any]:
+    if developer_model is not None and (
+        workflow != "review" or not isinstance(developer_model, str) or not developer_model
+        or len(developer_model) > 200 or any(char.isspace() for char in developer_model)
+    ):
+        raise ValueError("developer model may only bind a review to a non-empty model ID")
     harness = select_harness(manifest, requested_harness)
+    if workflow == "review" and harness == "codex" and developer_model is None:
+        raise ValueError("DEVELOPER_MODEL_REQUIRED: bind Codex review to the actual author")
     effective_provider, scope = resolve_provider_scope(manifest, provider)
     provider_order = tuple(manifest_provider_policy(manifest)["order"]) if effective_provider == "auto" else ()
     lock = catalog.load_catalog(root)
@@ -788,6 +809,11 @@ def create_proposal(
     mapping = load_mapping(root, harness)
     configured_orchestrator = manifest.get("orchestrator_model")
     orchestrator_model = configured_orchestrator if configured_orchestrator not in {None, "auto"} else None
+    if harness == "codex" and isinstance(orchestrator_model, str) and orchestrator_model.startswith("openai/"):
+        native_id = orchestrator_model.removeprefix("openai/")
+        if any(value["id"] == native_id and value.get("provider") == "openai"
+               for value in catalog_models(lock, harness, scope)):
+            orchestrator_model = native_id
     if orchestrator_model and orchestrator_model not in {value["id"] for value in catalog_models(lock, harness, scope)}:
         raise ValueError("ORCHESTRATOR_UNAVAILABLE: configured model is outside the available authorized provider scope")
     roles = [
@@ -828,7 +854,7 @@ def create_proposal(
     pairs = {**mapping.get("reviewPairs", {}), **manifest.get("review_pairs", {})}
     if any(not isinstance(key, str) or not isinstance(values, list) or any(not isinstance(value, str) for value in values) for key, values in pairs.items()):
         raise ValueError("review_pairs must map developer model IDs to reviewer model ID lists")
-    retain_review_pair(roles, pairs)
+    retain_review_pair(roles, pairs, developer_model)
     inputs = activity_inputs(root, tasks_path, lock)
     identity = {
         "schemaVersion": 1,
@@ -845,6 +871,8 @@ def create_proposal(
         "reviewPairs": pairs,
         "preflight": preflight,
     }
+    if developer_model is not None:
+        identity["developerModel"] = developer_model
     proposal_id = canonical_hash(identity)[:20]
     proposal = {
         **identity,
@@ -906,6 +934,14 @@ def bounded_context_capsule(capsule: dict[str, Any], role: str) -> dict[str, Any
     compact = dict(capsule)
     compact["budget"] = budget
     compact["artifactReferences"] = [".specs/features/<feature>/state.json", "Developer Closure", "GateReceipt"]
+    if role == "reviewer":
+        compact["role"] = "reviewer"
+        compact["reviewContract"] = {
+            "mode": "fresh-independent-read-only",
+            "roleReference": "agents/reviewer.md",
+            "execution": "Inspect the task boundary and acceptance; reuse current gate evidence. Do not implement, edit files, repeat the suite, or write canonical state.",
+            "output": "Return one JSON object with verdict PASS or CHANGES_REQUESTED, findings (severity/file/issue), and evidence references. Do not self-attest model or human identity.",
+        }
     if role == "developer":
         compact["canonicalStateOwner"] = "orchestrator"
         compact["developerReturn"] = list(DEVELOPER_RETURN_FIELDS)
@@ -935,6 +971,8 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
         "paths": [], "dependencies": [], "knownFailures": [], "gates": [],
         "developerClosure": None,
     }
+    if role == "reviewer" and plan.get("developerModel"):
+        capsule["developerModel"] = plan["developerModel"]
     if tasks_path and task_id:
         tasks, execution = routing.parse_tasks(tasks_path)
         task = tasks[task_id]
@@ -959,6 +997,8 @@ def current_context_capsule(root: Path, plan: dict[str, Any], role: str) -> dict
             "developerClosure": closure,
             "knownFailures": closure.get("knownFailures", []) if isinstance(closure, dict) else [],
         })
+        if role == "reviewer" and isinstance(closure, dict) and isinstance(closure.get("scope"), list):
+            capsule["paths"] = closure["scope"]
         findings = convergence.get("reviewFindings", []) if isinstance(convergence, dict) else []
         if role == "developer" and isinstance(findings, list):
             capsule["reviewFindings"] = findings[:12]
@@ -1098,6 +1138,7 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
             "estimate": candidate["estimate"],
             "contextCapsule": bounded_context_capsule(proposal["contextCapsule"], role),
             "routing": contract.get("routing"),
+            **({"sandboxMode": "read-only"} if role == "reviewer" and proposal["harness"] == "codex" else {}),
         })
     pairs = proposal.get("reviewPairs", {})
     developer = next((value for value in plan_roles if value["role"] == "developer"), None)
@@ -1112,8 +1153,13 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         for contract in (developer, reviewer):
             contract["approvedFallbacks"] = [value["model"] for value in contract["fallbackOrder"]]
     elif reviewer:
+        author_model = proposal.get("developerModel")
+        if author_model and not review_pair({"model": author_model}, reviewer, pairs):
+            raise ValueError("REVIEW_PAIR_REQUIRED: selected Reviewer cannot review the actual Developer")
         floor = standalone_review_strength(reviewer, pairs)
-        reviewer["fallbackOrder"] = [value for value in reviewer["fallbackOrder"] if standalone_review_strength(value, pairs) >= floor]
+        reviewer["fallbackOrder"] = [value for value in reviewer["fallbackOrder"]
+                                     if standalone_review_strength(value, pairs) >= floor
+                                     and (not author_model or review_pair({"model": author_model}, value, pairs))]
         reviewer["approvedFallbacks"] = [value["model"] for value in reviewer["fallbackOrder"]]
     plan_id = canonical_hash({
         "proposalId": proposal_id, "approval": uuid.uuid4().hex, "roles": plan_roles,
@@ -1141,6 +1187,7 @@ def approve_proposal(root: Path, proposal_id: str, override_values: list[str]) -
         "status": "APPROVED",
         "executionPolicy": {"session": "fresh", "resume": False, "fork": False},
         "preflight": preflight,
+        **({"developerModel": proposal["developerModel"]} if proposal.get("developerModel") else {}),
     }
     plan["contractHash"] = canonical_hash(plan)
     safe_write_json(root / PLANS / f"{plan_id}.json", plan)
@@ -1257,12 +1304,102 @@ def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]
         payload = f"PROVIDER: {route['provider']}\n\n{payload}"
         return [binary, "run", *standalone, "--format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "codex":
-        return [binary, "exec", "--json", "--model", route["model"], "-c", f'model_reasoning_effort="{route["reasoningEffort"]}"', payload]
+        permission_args: list[str] = []
+        if route.get("role") == "reviewer":
+            if route.get("sandboxMode") not in {None, "read-only"}:
+                raise ValueError("REVIEW_READ_ONLY_REQUIRED: conflicting Reviewer sandbox")
+            permission_args = ["--sandbox", "read-only"]
+        return [binary, "exec", "--json", "--model", route["model"], *permission_args,
+                "-c", f'model_reasoning_effort="{route["reasoningEffort"]}"', payload]
     if harness == "claude":
         return [binary, "--print", "--output-format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "copilot":
         return [binary, "--prompt", payload, "--agent", route["agent"], "--model", route["model"], "--output-format", "json"]
     raise ValueError(f"HARNESS_UNSUPPORTED: {harness}")
+
+
+def require_read_only_review_command(role: str, route: dict[str, Any], command: list[str]) -> None:
+    if role != "reviewer" or route["harness"] != "codex":
+        return
+    flags = command[:-1]
+    if (flags.count("--sandbox") != 1 or flags.index("--sandbox") + 1 >= len(flags)
+            or flags[flags.index("--sandbox") + 1] != "read-only"
+            or any(value in flags for value in ("--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "--full-auto"))):
+        raise ValueError("REVIEW_READ_ONLY_REQUIRED: refusing to launch a writable Reviewer")
+
+
+def codex_reviewer_report(output: str) -> str | None:
+    """Return the actual final agent message, separately from runtime model evidence."""
+    report = None
+    for line in output.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "item.completed":
+            item = event.get("item")
+            if isinstance(item, dict) and item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+                report = item["text"]
+    return report
+
+
+def validate_codex_review_report(report: str | None) -> None:
+    try:
+        value = json.loads(report or "")
+        if not isinstance(value, dict) or value.get("verdict") not in {"PASS", "CHANGES_REQUESTED"}:
+            raise ValueError("missing review verdict")
+        findings = routing.state_tool.normalize_findings(value.get("findings"))
+        evidence = value.get("evidence")
+        if not isinstance(evidence, list) or not evidence or any(not isinstance(item, str) or not item.strip() for item in evidence):
+            raise ValueError("missing grounded evidence")
+        blocking = any(item["severity"] in {"MAJOR", "BLOCKER"} for item in findings)
+        if blocking != (value["verdict"] == "CHANGES_REQUESTED"):
+            raise ValueError("verdict contradicts findings")
+    except (ValueError, TypeError, SystemExit) as error:
+        raise ValueError("INVALID_REVIEWER_REPORT: structured verdict, findings and evidence required") from error
+
+
+def codex_native_model_observation(output: str, root: Path, *, native_home: Path | None = None) -> dict[str, Any] | None:
+    """Correlate native completed-turn metadata without exporting session data."""
+    try:
+        events = [json.loads(line) for line in output.splitlines() if line.strip()]
+        ids = {event.get("thread_id") for event in events if isinstance(event, dict) and event.get("type") == "thread.started"}
+        if len(ids) != 1:
+            return None
+        thread = ids.pop()
+        if not isinstance(thread, str) or str(uuid.UUID(thread)) != thread:
+            return None
+        home = native_home or Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+        paths = list((home / "sessions").glob(f"*/*/*/*{thread}.jsonl"))
+        if len(paths) != 1 or paths[0].is_symlink() or not paths[0].is_file():
+            return None
+        session, contexts, completions = None, {}, []
+        with paths[0].open(encoding="utf-8") as handle:
+            for line in handle:
+                event = json.loads(line)
+                payload = event.get("payload", {})
+                if event.get("type") == "session_meta":
+                    session = payload
+                elif event.get("type") == "turn_context":
+                    contexts[payload.get("turn_id")] = payload
+                elif event.get("type") == "event_msg" and payload.get("type") == "task_complete":
+                    completions.append(payload)
+        if not session or session.get("id") != thread or session.get("source") != "exec" or session.get("model_provider") != "openai" or Path(session.get("cwd", "")).resolve() != root.resolve():
+            return None
+        report = codex_reviewer_report(output)
+        matches = [contexts[item.get("turn_id")] for item in completions
+                   if item.get("turn_id") in contexts and report and item.get("last_agent_message", "").strip() == report.strip()]
+        if len(matches) != 1:
+            return None
+        context = matches[0]
+        if context.get("sandbox_policy") != {"type": "read-only"} or Path(context.get("cwd", "")).resolve() != root.resolve():
+            return None
+        if not isinstance(context.get("model"), str) or not isinstance(context.get("effort"), str):
+            return None
+        return {"model": context["model"], "reasoningEffort": context["effort"],
+                "sandboxMode": "read-only", "source": "codex-native-completed-turn"}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
 
 
 def route_preflight(
@@ -1376,6 +1513,33 @@ def run_dispatch_checkpoint(root: Path, plan: dict[str, Any], name: str) -> dict
         return {"result": "BLOCKED", "reason": "CHECKPOINT_EXECUTION_BLOCKED"}
 
 
+def dispatch_tokens(harness: str, stdout: str, observation: dict | None):
+    """Report uncached input, output and cache reads separately."""
+    unknown = (None, None, None)
+    if harness == "opencode" and observation:
+        return tuple(observation.get(k) for k in (
+            "observedInputTokens", "observedOutputTokens", "observedCacheReadTokens"))
+    if harness != "codex":
+        return unknown
+    turns = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "turn.completed":
+            continue
+        usage = event.get("usage")
+        if not isinstance(usage, dict):
+            return unknown
+        incoming, outgoing, cached = (usage.get(k) for k in (
+            "input_tokens", "output_tokens", "cached_input_tokens"))
+        if any(type(n) is not int or n < 0 for n in (incoming, outgoing, cached)) or cached > incoming:
+            return unknown
+        turns.append((incoming - cached, outgoing, cached))
+    return tuple(map(sum, zip(*turns))) if turns else unknown
+
+
 def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False, timeout: int = 600) -> dict[str, Any]:
     """Run a role in a new CLI process and advance only approved fallbacks."""
     plan = load_plan(root, plan_id, allow_state_change=True)
@@ -1407,11 +1571,13 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
     reduce_context = False
     preflight_config = _validated_preflight_config(plan.get("preflight"))
     while True:
+        route["role"] = role
         capsule = current_context_capsule(root, plan, role)
         if reduce_context:
             capsule = reduce_context_capsule(capsule)
         if dry_run:
             command = execution_command(root, route, capsule)
+            require_read_only_review_command(role, route, command)
             launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
             return {"schemaVersion": 1, "kind": "FreshDispatch", "planId": plan_id, "role": role, "capsule": capsule, "launch": launch, "attempts": attempts}
         if preflight_config is not None:
@@ -1429,6 +1595,7 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
                     "result": "BLOCKED",
                 }
         command = execution_command(root, route, capsule)
+        require_read_only_review_command(role, route, command)
         launch = {"harness": route["harness"], "agent": route["agent"], "model": route["model"], "freshSession": True, "command": command[:-1]}
         try:
             completed = child_process.supervise(command, root, timeout)
@@ -1442,6 +1609,10 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if observation is not None:
             attempt["observation"] = observation
         attempts.append(attempt)
+        incoming, outgoing, cached = dispatch_tokens(route["harness"], completed.stdout if completed else "", observation)
+        if completed is None or completed.returncode:
+            record_receipt(root, plan_id, role, "FAIL", route["model"], incoming, outgoing,
+                           None, cached, [], effective_harness=route["harness"], model_verified=False)
         if failure:
             fallback = next_fallback(root, plan_id, role, route["model"], failure=failure, failed_harness=route["harness"])
             if fallback["kind"] == "ApprovedFallback":
@@ -1453,7 +1624,15 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
             return {"schemaVersion": 1, "kind": "WaitingForCapacity", "planId": plan_id, "role": role, "wait": fallback, "attempts": attempts}
         if completed is None or completed.returncode:
             return {"schemaVersion": 1, "kind": "DispatchFailure", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "result": "FAIL"}
-        effective_model = reported_effective_model(output)
+        effective_model = None if role == "reviewer" and route["harness"] == "codex" else reported_effective_model(output)
+        if role == "reviewer" and route["harness"] == "codex":
+            native = codex_native_model_observation(completed.stdout, root)
+            if native is not None:
+                if native["reasoningEffort"] != route["reasoningEffort"] or effective_model and effective_model != native["model"]:
+                    return {"kind": "MODEL_MISMATCH", "result": "FAIL", "planId": plan_id, "role": role}
+                effective_model = native["model"]
+                attempt["modelObservation"] = native
+                observation = native
         if effective_model and effective_model != route["model"]:
             return {"schemaVersion": 1, "kind": "MODEL_MISMATCH", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "requestedModel": route["model"], "effectiveModel": effective_model, "result": "FAIL"}
         if role == "developer" and checkpoint_name:
@@ -1461,9 +1640,18 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         task_checkpoint = run_dispatch_checkpoint(root, plan, checkpoint_name) if role == "developer" and checkpoint_name else None
         checkpoint_passed = task_checkpoint is None or task_checkpoint.get("result") == "PASS"
         dispatch_result = "DONE" if checkpoint_passed else "FAIL" if task_checkpoint.get("result") == "FAIL" else "BLOCKED"
+        review_kind = None
+        if role == "reviewer" and route["harness"] == "codex":
+            try:
+                validate_codex_review_report(codex_reviewer_report(completed.stdout))
+            except ValueError:
+                dispatch_result, review_kind = "FAIL", "InvalidReviewerReport"
+            else:
+                if effective_model is None:
+                    dispatch_result, review_kind = "BLOCKED", "UnverifiedReviewerModel"
         receipt = record_receipt(
             root, plan_id, role, dispatch_result, effective_model or route["model"],
-            None, None, None, None, task_checkpoint.get("gateIds", []) if task_checkpoint else [], effective_harness=route["harness"],
+            incoming, outgoing, None, cached, task_checkpoint.get("gateIds", []) if task_checkpoint else [], effective_harness=route["harness"],
             observation=observation,
             model_verified=effective_model is not None,
         )
@@ -1471,6 +1659,11 @@ def _run_dispatch(root: Path, plan_id: str, role: str, *, dry_run: bool = False,
         if wait_path.exists():
             wait_path.unlink()
         result = {"schemaVersion": 1, "kind": "DispatchCompleted", "planId": plan_id, "role": role, "launch": launch, "attempts": attempts, "effectiveModel": effective_model, "receipt": receipt, "result": "DONE"}
+        if role == "reviewer" and route["harness"] == "codex":
+            result["reviewerReport"] = codex_reviewer_report(completed.stdout)
+            result["result"] = dispatch_result
+            if review_kind:
+                result["kind"] = review_kind
         if task_checkpoint is not None:
             result.update({"checkpoint": task_checkpoint, "result": dispatch_result,
                            "kind": "DispatchCompleted" if checkpoint_passed else "TaskCheckpointFailed",
@@ -1532,7 +1725,7 @@ def record_receipt(
     actual_class = contract["modelClass"]
     if role == "developer":
         actual_class = next(
-            (name for name in CLASS_ORDER if effective_model in routing.mapped_models(plan["harness"], name)),
+            (name for name in CLASS_ORDER if effective_model in routing.mapped_models(effective_harness or plan["harness"], name, root=root)),
             catalog.classify_model(effective_model),
         )
     effective_route = next(
@@ -1565,7 +1758,7 @@ def record_receipt(
         "escalationCount": 0,
         "escalationReason": None,
         "reasoningEffort": effective_route["reasoningEffort"],
-        "effortVerification": "requested" if receipt_harness == "codex" else "unverified",
+        "effortVerification": "verified" if observation and observation.get("source") == "codex-native-completed-turn" else "requested" if receipt_harness == "codex" else "unverified",
         "inputTokens": input_tokens,
         "outputTokens": output_tokens,
         "cacheTokens": cache_tokens,
@@ -1585,7 +1778,7 @@ def record_receipt(
             "model": effective_model, "modelClass": actual_class, "result": result,
             "inputTokens": input_tokens, "outputTokens": output_tokens,
             "costMicrounits": cost_microunits, "at": receipt["at"],
-        })
+        }, root=root)
     path = root / RECEIPTS
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as stream:

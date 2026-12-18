@@ -25,7 +25,7 @@ class ManagedRuntimePolicyTests(unittest.TestCase):
         )
         return directory, root
 
-    def test_runtime_is_ignored_but_managed_assets_remain_trackable(self):
+    def test_source_checkout_ignores_runtime_and_consumer_copies(self):
         directory, root = self.fixture()
         with directory:
             runtime = root / ".agent-managed/runtime/proposals/plan.json"
@@ -37,10 +37,8 @@ class ManagedRuntimePolicyTests(unittest.TestCase):
 
             ignored = git(root, "check-ignore", "--stdin", input=".agent-managed/runtime/proposals/plan.json\n")
             self.assertEqual(ignored.stdout.strip(), ".agent-managed/runtime/proposals/plan.json")
-            self.assertEqual(
-                git(root, "check-ignore", "--stdin", check=False, input=".agent-managed/agent-engineering-framework/core/policy.md\n").stdout,
-                "",
-            )
+            self.assertEqual(git(root, "check-ignore", str(managed)).returncode, 0)
+            self.assertEqual(git(root, "check-ignore", "core/policy.md", check=False).returncode, 1)
 
     def test_inventory_detects_forced_runtime_tracking_without_reading_contents(self):
         directory, root = self.fixture()

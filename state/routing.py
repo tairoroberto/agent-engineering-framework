@@ -518,7 +518,7 @@ def command_reclassify(feature: str, task_id: str, field: str, value: str, reaso
     return {"task": task_id, "field": field, "from": before, "to": value, "reason": reason, "route": route}
 
 
-def validate_metric_event(event: Any) -> dict[str, Any]:
+def validate_metric_event(event: Any, *, root: Path | None = None) -> dict[str, Any]:
     if not isinstance(event, dict):
         raise ValueError("metrics event must be object")
     unknown = set(event) - METRIC_ALLOWED
@@ -537,7 +537,7 @@ def validate_metric_event(event: Any) -> dict[str, Any]:
         raise ValueError("invalid metrics task")
     if event["result"] not in {"PASS", "FAIL", "DONE", "BLOCKED", "ESCALATED", "CANCELLED"}:
         raise ValueError("invalid metrics result")
-    approved = approved_models(event["harness"])
+    approved = approved_models(event["harness"], root=root)
     if event.get("model") is not None and not approved:
         raise ValueError("model not approved by harness mapping; omit model and record modelClass")
     for key in ("agent", "model", "modelClass", "at"):
@@ -557,7 +557,7 @@ def validate_metric_event(event: Any) -> dict[str, Any]:
         raise ValueError("invalid metrics modelClass")
     if event.get("model") is not None and event["model"] not in approved:
         raise ValueError("model not approved by harness mapping; omit model and record modelClass")
-    if event.get("model") is not None and event["model"] not in mapped_models(event["harness"], event["modelClass"]):
+    if event.get("model") is not None and event["model"] not in mapped_models(event["harness"], event["modelClass"], root=root):
         raise ValueError("model does not match metrics modelClass harness mapping")
     for key in ("reviewIterations", "gateFailures", "inputTokens", "outputTokens", "costMicrounits"):
         if event.get(key) is not None and (not isinstance(event[key], int) or isinstance(event[key], bool) or event[key] < 0):
@@ -567,8 +567,8 @@ def validate_metric_event(event: Any) -> dict[str, Any]:
     return compact
 
 
-def approved_models(harness: str) -> set[str]:
-    mapping = load_harness_mapping(harness)
+def approved_models(harness: str, *, root: Path | None = None) -> set[str]:
+    mapping = load_harness_mapping(harness, root=root)
     models: set[str] = set()
     for section in ("modelClasses", "reviewClasses", "qaClasses"):
         entries = mapping.get(section, {})
@@ -585,7 +585,7 @@ def approved_models(harness: str) -> set[str]:
     return models
 
 
-def recovery_candidates(mapping: dict[str, Any], harness: str, family: str, class_name: str, *, provider: str = "auto", excluded_models: set[str] | None = None) -> list[dict[str, Any]]:
+def recovery_candidates(mapping: dict[str, Any], harness: str, family: str, class_name: str, *, root: Path | None = None, provider: str = "auto", excluded_models: set[str] | None = None) -> list[dict[str, Any]]:
     """Recover from the catalog and existing same-role adapters, cheapest first.
 
     Never invent models/agents, cross a named provider or lower the task floor.
@@ -606,7 +606,7 @@ def recovery_candidates(mapping: dict[str, Any], harness: str, family: str, clas
     if floor is None:
         return []
     try:
-        lock = catalog.load_catalog(consumer_root())
+        lock = catalog.load_catalog(root or consumer_root())
     except ValueError:
         return []
     entries = lock.get("harnesses", {}).get(harness, {}).get("models", [])
@@ -619,7 +619,7 @@ def recovery_candidates(mapping: dict[str, Any], harness: str, family: str, clas
         for option in options:
             if not isinstance(option, dict) or not option.get("agent") or not isinstance(option.get("model"), str):
                 continue
-            if harness == "opencode" and not (consumer_root() / ".opencode" / "agents" / f"{option['agent']}.md").is_file():
+            if harness == "opencode" and not ((root or consumer_root()) / ".opencode" / "agents" / f"{option['agent']}.md").is_file():
                 continue
             item = catalog_by_id.get(option["model"])
             if item is None or item.get("available") is not True or option["model"] in (excluded_models or set()):
@@ -643,14 +643,14 @@ def recovery_candidates(mapping: dict[str, Any], harness: str, family: str, clas
     return [{**routes[model.model_id], "selectionBasis": "catalog-recovery"} for model in sorted(decision.eligible, key=cost)]
 
 
-def mapped_models(harness: str, model_class: str) -> set[str]:
-    entry = load_harness_mapping(harness).get("modelClasses", {}).get(model_class, {})
+def mapped_models(harness: str, model_class: str, *, root: Path | None = None) -> set[str]:
+    entry = load_harness_mapping(harness, root=root).get("modelClasses", {}).get(model_class, {})
     if not isinstance(entry, dict):
         return set()
     candidates = entry.get("candidates")
     options = candidates if isinstance(candidates, list) else [entry]
     models = {option["model"] for option in options if isinstance(option, dict) and isinstance(option.get("model"), str)}
-    models.update(option["model"] for option in recovery_candidates(load_harness_mapping(harness), harness, "modelClasses", model_class))
+    models.update(option["model"] for option in recovery_candidates(load_harness_mapping(harness, root=root), harness, "modelClasses", model_class, root=root))
     return models
 
 
@@ -899,11 +899,11 @@ def candidate_rank(option: dict[str, Any], history: dict[str, dict[str, float]],
     return (2.0, 0.0, float(configured_index), configured_index)
 
 
-def load_harness_mapping(harness: str) -> dict[str, Any]:
+def load_harness_mapping(harness: str, *, root: Path | None = None) -> dict[str, Any]:
     mapping_path = HARNESS_MAPPINGS.get(harness)
     if mapping_path is None:
         return {}
-    root = consumer_root()
+    root = root or consumer_root()
     try:
         value = json.loads((root / mapping_path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):

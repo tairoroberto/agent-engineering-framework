@@ -117,6 +117,7 @@ def observe_output(output: str) -> tuple[dict[str, Any] | None, str]:
     parts: list[dict[str, Any]] = []
     started_at = None
     usage: dict[str, int] = {}
+    incomplete = set()
     reply = ""
     for line in output.splitlines():
         try:
@@ -136,7 +137,11 @@ def observe_output(output: str) -> tuple[dict[str, Any] | None, str]:
         elif event.get("type") == "text" and isinstance(part.get("text"), str):
             reply = part["text"]
         elif event.get("type") == "step_finish":
-            for key, value in observed_tokens(part.get("tokens")).items():
+            counts = observed_tokens(part.get("tokens"))
+            incomplete.update({"observedInputTokens", "observedOutputTokens", "observedCacheReadTokens"} - counts.keys())
+            for key, value in counts.items():
                 usage[key] = usage.get(key, 0) + value
+    for key in incomplete:
+        usage.pop(key, None)
     observation = {**summarize(parts, started_at), **usage} if parts or usage or started_at is not None else None
     return observation, reply

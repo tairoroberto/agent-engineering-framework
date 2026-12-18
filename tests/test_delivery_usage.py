@@ -37,3 +37,21 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertEqual((task['inputTokens'], task['outputTokens'], task['cacheTokens'], task['costMicrounits']), (200, 10, 150, 4))
         self.assertEqual(report['tasks']['b/T1']['runs'], 1)
         self.assertTrue(report['tokensUnknown'])
+
+    def test_codex_usage_excludes_cache_and_ignores_message_content(self):
+        events = [{'type':'item.completed', 'usage':{'input_tokens':999}},
+                  {'type':'turn.completed','usage':{'input_tokens':120,'cached_input_tokens':80,'output_tokens':7}}]
+        stream = '\n'.join(map(json.dumps, events))
+        self.assertEqual(activity.dispatch_tokens('codex', stream, None), (40, 7, 80))
+        events[-1]['usage']['cached_input_tokens'] = 121
+        self.assertEqual(activity.dispatch_tokens('codex', json.dumps(events[-1]), None), (None, None, None))
+
+    def test_opencode_uses_observed_steps(self):
+        from state import opencode_observation
+        step = json.dumps({'type':'step_finish','part':{'tokens':{'input':3,'output':2,'cache':{'read':8}}}})
+        observation, _ = opencode_observation.observe_output(step + '\n' + step)
+        self.assertEqual(activity.dispatch_tokens('opencode', '', observation), (6, 4, 16))
+        self.assertEqual(activity.dispatch_tokens('codex', 'bad', None), (None, None, None))
+        partial, _ = opencode_observation.observe_output(step + '\n' + json.dumps(
+            {'type':'step_finish','part':{'tokens':{'input':3}}}))
+        self.assertEqual(activity.dispatch_tokens('opencode', '', partial), (6, None, None))

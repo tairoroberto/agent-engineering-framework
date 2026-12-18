@@ -703,19 +703,40 @@ o plano.
 
 ## 10. Diagnóstico rápido
 
+Comece pelo estado operacional e pelo próximo passo indicado:
+
 ```bash
 agent-kit status
-agent-kit doctor
-agent-kit env --check
-agent-kit diff
-agent-kit tasks list
-agent-kit catalog show
-agent-kit usage report
 ```
 
-Se um projeto OpenCode antigo ainda encerrar o Orchestrator por limite de
-etapas, execute `agent-kit sync`. Os adapters atuais não gravam `steps` no
-Orchestrator.
+Use `agent-kit usage report --json` para consultar `tasks` por funcionalidade e
+tarefa. Compare `tokenSamples` e `costSamples` com `runs` antes de usar os totais.
+Os despachos automáticos do Codex separam entrada sem cache, saída e leituras
+de cache. O OpenCode fornece esses contadores por etapa. Valores ausentes
+continuam desconhecidos. O relatório agrega tentativas, inclusive falhas.
+A conclusão de uma execução não comprova o aceite da entrega. Os totais
+cobrem os recibos locais e as métricas registradas, sem estimar preços nem
+incluir automaticamente sessões externas ao despacho.
+
+Para consultar o mesmo estado em formato estruturado:
+
+```bash
+agent-kit status --json
+```
+
+Leia o próximo passo na saída; no JSON, consulte `nextAction`. Execute apenas
+o diagnóstico adicional necessário para esse passo:
+
+- `agent-kit doctor`: integridade da instalação gerenciada.
+- `agent-kit env --check`: requisitos do ambiente, sem reparos.
+- `agent-kit diff`: diferenças nos arquivos gerenciados, sem aplicá-las.
+- `agent-kit tasks list`: tarefas e bloqueios registrados.
+- `agent-kit catalog show`: catálogo de modelos disponível.
+- `agent-kit usage report`: consumo registrado e lacunas de medição.
+
+`agent-kit sync` altera a instalação gerenciada: é manutenção explícita,
+planejada e aprovada após o diagnóstico. Não faz parte da consulta de status
+nem substitui a resolução de um gate bloqueado.
 
 ## 11. Convergência: validar antes de revisar
 

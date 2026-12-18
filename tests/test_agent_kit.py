@@ -1734,6 +1734,13 @@ class AgentKitTest(unittest.TestCase):
                 root, "init", "--profile", "flutter", "--harness", "opencode",
                 "--harness", "codex", "--harness", "copilot", "--harness", "claude",
             )
+            for adapter in (".codex/agents/orchestrator.toml", ".opencode/agents/orchestrator.md",
+                            ".github/agents/orchestrator.agent.md", ".claude/agents/orchestrator.md"):
+                text = (root / adapter).read_text()
+                self.assertIn("LOW/LOW: one Developer only", text)
+                self.assertIn("measured test PASS", text)
+                self.assertIn("independent Reviewer", text)
+                self.assertNotIn("Default formal work to Developer gates", text)
             developer = (root / ".opencode" / "agents" / "developer.md").read_text(encoding="utf-8")
             reviewer = (root / ".opencode" / "agents" / "reviewer.md").read_text(encoding="utf-8")
             qa = (root / ".opencode" / "agents" / "qa.md").read_text(encoding="utf-8")

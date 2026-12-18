@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P0.4.** Alinhar os adaptadores antes do teste de revisão independente.
+**Próxima entrega — P0.2.** Confirmar revisão independente com modelos distintos nas duas CLIs. Conferir disponibilidade antes de aprovar o plano.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -21,7 +21,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 - [x] P0.1 — Despachos reais LOW/LOW concluídos nas duas CLIs em 18/12/2026. [Resultados e cobertura parcial do Codex](telemetria-low-low.md)
 - [ ] P0.2 — Executar uma tarefa de risco médio nas duas CLIs. Confirmar modelos elegíveis distintos, revisão independente e bloqueio se o modelo efetivo não puder ser verificado.
 - [ ] P0.3 — Demonstrar que o Reviewer rejeita uma implementação com suíte verde e defeito conhecido. Corrigir, adicionar regressão e verificar o aceite da nova versão.
-- [ ] P0.4 — Alinhar instruções geradas, documentação de checkpoints e fluxo sem checkpoint com a política LOW/LOW. Confirmar que nenhum adaptador pede agente extra por padrão ou declara sucesso sem teste.
+- [x] P0.4 — Em 18/12/2026, alinhadas as instruções dos quatro adaptadores e o [fluxo sem checkpoint](execution-reliability.md#checkpoints). [Teste de geração e bloqueio sem teste](../tests/test_agent_kit.py). Suíte completa com 496 testes aprovados.
 - [ ] P0.5 — Revalidar a T13 com revisão independente da versão atual. Testar alterações concorrentes durante a publicação, interrupção e recuperação com falha dupla. Documentar o limite entre verificar e gravar.
 - [ ] P0.6 — Reconciliar a evidência histórica de T1, T5, T12 e T13 com o código atual. Verificar dependências T2–T6 antes de retomar. Registrar lacunas sem fabricar aprovações nem restaurar a instalação local removida.
 

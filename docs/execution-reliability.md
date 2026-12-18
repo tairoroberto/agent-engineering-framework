@@ -143,10 +143,13 @@ dispatch_checkpoint = "ready"
 The named `[quality.checkpoints.ready]` must exist with a non-empty unique gate
 list before dispatch. The existing approved plan binds this manifest. Dispatch
 rechecks that plan before gates, records gate IDs in its receipt and returns
-`TaskCheckpointFailed` with FAIL/BLOCKED when acceptance fails. A successful
-checkpoint leaves `independent-review` pending; it does not approve the task.
+`TaskCheckpointFailed` with FAIL/BLOCKED when acceptance fails. For LOW/LOW with no stronger
+obligations, a measured focused-tests or required-tests PASS closes the task
+and returns `next=complete`. Other tasks await independent review.
 Reviewer/QA and dry runs never execute this Developer checkpoint. Consumers
-without the setting retain their existing workflow. Each gate owns its bounded
+without a configured checkpoint receive `BLOCKED` with `TEST_GATE_REQUIRED`
+for automated single-agent acceptance. Configure a test checkpoint and run
+`state.py task-checkpoint <feature> <task> <name>` on current source. Each gate owns its bounded
 timeout and cleanup; there is no shorter outer timeout that can orphan it.
 
 An explicit sequence combines measured gates, Developer Closure and recoverable
@@ -164,8 +167,7 @@ python3 state/state.py task-checkpoint <feature> T1 ready
 All gate definitions are validated before the first command. All gates share the
 same task boundary and use distinct gate kinds. Execution stops at the first
 non-PASS, clears previous Developer Closure and preserves a fix action in the
-checkpoint. Success creates Developer Closure plus an `independent-review`
-pending action, not `passed`. Identical measured PASS is reused only for the same
+checkpoint. Success creates Developer Closure and follows the review policy above. Identical measured PASS is reused only for the same
 source, commit, worktree and configuration. A review PASS is rejected if its
 Developer Closure no longer matches current source.
 
@@ -227,7 +229,7 @@ Headroom and ai-memory CLIs were not on PATH; ai-memory MCP was available.
 No production calls, deployment, push, merge or automatic commits were performed.
 
 Approved implementation now permits local atomic commits under
-`core/commits.md` after current gates, independent review, required QA and
+`core/commits.md` after current gates, any required independent review, required QA and
 `passed`, only in isolated task/delivery branches. Push/PR/merge/deploy remain
 separate approvals. The mixed historical working tree is not retroactively
 divided into fabricated task commits.

@@ -124,6 +124,14 @@ def qa_gate_permissions(profile: str) -> str:
     return "\n".join((common, profile_commands.get(profile, ""))).rstrip()
 
 
+TASK_REVIEW_POLICY = (
+    "LOW/LOW: one Developer only, with a measured test PASS before closure. "
+    "Without a configured checkpoint, keep automated acceptance blocked. "
+    "Preserve explicit or persisted review and QA requirements. "
+    "All other implementation tasks require a fresh independent Reviewer."
+)
+
+
 def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *, profile: str = "generic", provider: str, base_role: str | None = None) -> str:
     """Render one OpenCode role adapter with an explicit execution provider.
 
@@ -231,7 +239,7 @@ def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *,
     # in each agent so normalization cannot silently widen workspace access.
     permissions += "\n  external_directory: ask"
     instructions = {
-        "orchestrator": "Own decomposition, dependencies, canonical state/evidence, bounded review and final integration. Delegate production work; never edit production code. Default formal work to Developer gates plus one fresh, different, stronger Reviewer including adversarial analysis. QA runs once only for explicit or persisted independent acceptance. Every dispatch includes owned paths/diff. Present an agent-kit ModelProposal (`agent-kit <workflow> <target> --harness opencode --propose --json`) and obtain approval of its selected models and ordered fallbacks; dispatch only its DispatchPlan routes. Omit `--provider` unless the user names one: the manifest default/order applies, and a self-chosen named provider can exclude the approved Reviewer. `routing.py resolve`/`resolve-class` output is discovery only, never a dispatch contract; Reviewer resolution needs `--developer-model` and fails with REVIEW_PAIR_REQUIRED instead of a weaker or same-model Reviewer. After approval run `state.py dispatch <feature> <plan-id>` so compaction or resume keeps the approved models; a whole-diff review uses `state.py review-start/review-result <feature> FEATURE`. Use `agent-kit dispatch run --plan <id> --role <role> --json` for fresh per-invocation model selection; use `dispatch next-fallback` only for approved candidates. A named provider stays strict; explicit auto may cross only authorized providers. Include the approved PROVIDER in native Task payloads, but do not assume Task/subagent can override a loaded agent model. Quota/rate-limit/unavailability is terminal for that child. Confirm cancellation before another writer; if native cancellation is unavailable, block dependent work and report the exact UI action. Do not rewrite agents, routing, plugins, permissions or gates during failover. Exhausted circuits require a new approved proposal. Sync/catalog maintenance is separate and may require restart; preserve project extensions. Missing effective model or effort evidence remains unverified. An external-only global gate failure is EXTERNAL_DIRTY_WORKTREE, not a task defect; never edit/revert that work. Project rules own gates and acceptance.",
+        "orchestrator": "Own decomposition, dependencies, canonical state/evidence, bounded review and final integration. Delegate production work; never edit production code. " + TASK_REVIEW_POLICY + " QA runs once only for explicit or persisted independent acceptance. Every dispatch includes owned paths/diff. Present an agent-kit ModelProposal (`agent-kit <workflow> <target> --harness opencode --propose --json`) and obtain approval of its selected models and ordered fallbacks; dispatch only its DispatchPlan routes. Omit `--provider` unless the user names one: the manifest default/order applies, and a self-chosen named provider can exclude the approved Reviewer. `routing.py resolve`/`resolve-class` output is discovery only, never a dispatch contract; Reviewer resolution needs `--developer-model` and fails with REVIEW_PAIR_REQUIRED instead of a weaker or same-model Reviewer. After approval run `state.py dispatch <feature> <plan-id>` so compaction or resume keeps the approved models; a whole-diff review uses `state.py review-start/review-result <feature> FEATURE`. Use `agent-kit dispatch run --plan <id> --role <role> --json` for fresh per-invocation model selection; use `dispatch next-fallback` only for approved candidates. A named provider stays strict; explicit auto may cross only authorized providers. Include the approved PROVIDER in native Task payloads, but do not assume Task/subagent can override a loaded agent model. Quota/rate-limit/unavailability is terminal for that child. Confirm cancellation before another writer; if native cancellation is unavailable, block dependent work and report the exact UI action. Do not rewrite agents, routing, plugins, permissions or gates during failover. Exhausted circuits require a new approved proposal. Sync/catalog maintenance is separate and may require restart; preserve project extensions. Missing effective model or effort evidence remains unverified. An external-only global gate failure is EXTERNAL_DIRTY_WORKTREE, not a task defect; never edit/revert that work. Project rules own gates and acceptance.",
         "planner": "Write only scoped specification, design, and task artifacts when required. Never edit canonical state/validation evidence, implement production code, or redefine project architecture.",
         "developer-low": "Implement one bounded low-complexity task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
         "developer": "Implement one bounded task. Add tests only for changed behavior that needs coverage. Run discovered development gates only when relevant to the changed scope or explicitly required; no automatic format/analyze/test sequence. Return compact gate evidence and Developer Closure facts to the Orchestrator; never write planning/state artifacts.",
@@ -261,6 +269,8 @@ Use Caveman handoffs: facts, paths, requirements, commands, results, risks, open
 
 
 def codex_agent(role: str, model: str, effort: str, sandbox: str, description: str, instruction: str) -> str:
+    if role == "orchestrator":
+        instruction += " " + TASK_REVIEW_POLICY
     return f'''name = "{role}"
 description = "{description}"
 model = "{model}"
@@ -312,6 +322,8 @@ def copilot_agent(role: str, model: str, effort: str, read_only: bool) -> str:
     restriction = "Read-only. Execute only approved non-mutating verification; do not edit files or project state." if role == "qa" else ("Do not edit files or project state." if read_only else "Respect the dispatched owned paths and project rules. Run discovered development gates before requesting review.")
     tools = "[read, search, execute]" if role == "qa" else ("[read, search]" if read_only else ("[read, search, agent, execute]" if role == "orchestrator" else "[read, search, edit, execute]"))
     model_line = "" if model == "auto" else f"model: {model}\n"
+    if role == "orchestrator":
+        restriction += " " + TASK_REVIEW_POLICY
     return f'''---
 name: {role}
 description: Shared {role} adapter; project policy remains external.
@@ -333,6 +345,8 @@ def claude_agent(role: str, model: str, effort: str, read_only: bool) -> str:
     tools = "Read, Grep, Glob, Bash" if role == "qa" else ("Read, Grep, Glob" if read_only else ("Agent, Read, Grep, Glob, Bash" if role == "orchestrator" else "Read, Grep, Glob, Edit, Write, Bash"))
     restriction = "Read-only. Execute only approved non-mutating verification; never modify files or canonical state." if role == "qa" else ("Read-only. Never modify files or canonical state." if read_only else "Modify only the dispatched owned paths and run discovered development gates before review.")
     turn_limit = "" if role == "orchestrator" else "maxTurns: 8\n"
+    if role == "orchestrator":
+        restriction += " " + TASK_REVIEW_POLICY
     return f'''---
 name: {role}
 description: Shared {role} adapter with compact context.

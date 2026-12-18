@@ -1915,7 +1915,20 @@ def accepted_delivery(state: dict, task_id: str, events: list[dict]) -> dict | N
     elapsed = None
     if all(starts) and max(starts) <= accepted:
         elapsed = round((accepted - min(starts)).total_seconds() * 1000)
+    counters = state.get("metrics", {}).get("tasks", {}).get(task_id, {})
+    rounds = counters.get("reviewRounds")
+    fixes = counters.get("fixRounds", 0 if rounds == 1 else None)
+    reviewed = not direct and type(rounds) is int and rounds > 0
+    required = closure.get("requiredGates")
+    verified = checks = None
+    if isinstance(required, list) and required and all(isinstance(k, str) for k in required):
+        passed = {gates[k].get("kind") for k in ids if gates[k]["result"] == "PASS"}
+        verified = len(set(required) & passed) + int(not direct)
+        checks = len(set(required)) + int(not direct)
     return {"sourceFingerprint": fingerprint, "acceptedAt": end, "runs": len(attempts),
+            "firstReviewPassed": rounds == 1 if reviewed else None,
+            "fixRounds": fixes if reviewed and type(fixes) is int and 0 <= fixes < rounds else None,
+            "verifiedChecks": verified, "requiredChecks": checks,
             "elapsedMs": elapsed, "processMs": sum(processes) if processes else None,
             "processSamples": len(processes), "validationMs": sum(durations) if durations else None,
             "validationSamples": len(durations), "validationGates": len(gate_ids),

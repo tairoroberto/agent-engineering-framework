@@ -728,6 +728,22 @@ Uma tarefa em revisão, reaberta ou sem vínculos suficientes continua em
 `tasks` e fica fora de `acceptedDeliveries`. O custo financeiro fica nulo
 quando falta o preço de alguma tentativa.
 
+### Qualidade por entrega
+
+A janela começa na criação da feature e termina no último aceite registrado
+por tarefa. Para medir aprovação na primeira revisão entre entregas aceitas,
+divida a quantidade de `firstReviewPassed` verdadeiro pela quantidade de
+valores booleanos. Aceites diretos e históricos sem rodadas têm valor nulo.
+Tarefas bloqueadas ficam fora da taxa. Uma rodada começa em `review-start`,
+mesmo que a execução seja interrompida. `fixRounds` conta rodadas de correção
+registradas após a revisão. Some apenas valores conhecidos.
+
+`verifiedChecks / requiredChecks` mede classes distintas de gates exigidas no
+fechamento do Developer, acrescidas da revisão quando obrigatória. Só PASS
+comprova uma classe. SKIP permanece no denominador. Sem lista de classes,
+ambos os valores ficam nulos. Os números não comprovam automaticamente
+critérios funcionais escritos em linguagem natural.
+
 ### Tempo e cobertura por entrega
 
 `elapsedMs` mede do primeiro início registrado até o aceite, incluindo

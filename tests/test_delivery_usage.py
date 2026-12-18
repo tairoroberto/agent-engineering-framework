@@ -95,6 +95,21 @@ class DeliveryUsageTest(unittest.TestCase):
         self.assertEqual(row['costSamples'], 5)
         self.assertIsNone(row['costMicrounits'])
         self.assertIsNone(row['elapsedMs'])
+        self.assertIsNone(row['firstReviewPassed'])
+        self.assertIsNone(row['fixRounds'])
+        state['metrics'] = {'tasks':{'T1':{'reviewRounds':2,'fixRounds':1}}}
+        closure['requiredGates'] = ['focused-tests','integration']
+        state['gates']['unit']['kind'] = 'focused-tests'
+        quality = deliveries()['a/T1']
+        self.assertIs(quality['firstReviewPassed'], False)
+        self.assertEqual(quality['fixRounds'], 1)
+        self.assertEqual((quality['verifiedChecks'],quality['requiredChecks']), (2,3))
+        del state['metrics']['tasks']['T1']['fixRounds']
+        self.assertIsNone(deliveries()['a/T1']['fixRounds'])
+        state['metrics']['tasks']['T1'] = {'reviewRounds':1}
+        quality = deliveries()['a/T1']
+        self.assertIs(quality['firstReviewPassed'], True)
+        self.assertEqual(quality['fixRounds'], 0)
         original = self.path.read_text()
         rows = [dict(json.loads(line), startedAt="2026-12-18T09:59:45+00:00",
                      costMicrounits=0) for line in original.splitlines()]
@@ -113,5 +128,6 @@ class DeliveryUsageTest(unittest.TestCase):
         state['gates']['unit'].update(kind='focused-tests',manifestFingerprint='b'*64)
         closure['manifestFingerprint'] = 'b'*64
         self.assertEqual(deliveries()['a/T1']['runs'], 4)
+        self.assertIsNone(deliveries()['a/T1']['firstReviewPassed'])
         closure['gateIds'] = ['missing']
         self.assertEqual(deliveries(), {})

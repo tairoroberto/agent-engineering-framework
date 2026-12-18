@@ -2,7 +2,7 @@
 
 Atualizado em 18/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P1.3.** Completar a medição de reaberturas, regressões e critérios funcionais. P0.5 aguarda revisão independente.
+**Próxima entrega — P1.3.** Completar a medição de reaberturas, regressões e critérios funcionais.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -22,8 +22,8 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 - [x] P0.2 — Em 18/12/2026, Codex e OpenCode concluíram tarefas médias com modelos distintos. [Pareceres, bloqueios e consumo](validacao-revisao-independente.md).
 - [x] P0.3 — Em 18/12/2026, o Reviewer rejeitou a mutação apesar do checkpoint aprovado. [Dois MAJOR, regressão e novo aceite](validacao-revisao-independente.md).
 - [x] P0.4 — Em 18/12/2026, alinhadas as instruções dos quatro adaptadores e o [fluxo sem checkpoint](execution-reliability.md#checkpoints). [Teste de geração e bloqueio sem teste](../tests/test_agent_kit.py). Suíte completa com 496 testes aprovados.
-- [ ] P0.5 — Revalidar a T13 com revisão independente da versão atual. Testar alterações concorrentes durante a publicação, interrupção e recuperação com falha dupla. Documentar o limite entre verificar e gravar.
-  - Em 18/12/2026, os [32 testes de sincronização](../tests/test_managed_sync.py) passaram, incluindo interrupção e falha dupla. Antes da correção, o rollback revertia permissões alteradas por outro processo e escrevia através de um hard link. Ambas as regressões foram reproduzidas e corrigidas. [Limite de concorrência](execution-reliability.md#concurrent-sync-edits). A revisão independente desta versão continua pendente.
+- [x] P0.5 — Revalidar a T13 com revisão independente da versão atual. Testar alterações concorrentes durante a publicação, interrupção e recuperação com falha dupla. Documentar o limite entre verificar e gravar.
+  - Em 18/12/2026, os [32 testes de sincronização](../tests/test_managed_sync.py) passaram, incluindo interrupção e falha dupla. Antes da correção, o rollback revertia permissões alteradas por outro processo e escrevia através de um hard link. Ambas as regressões foram reproduzidas e corrigidas. [Limite de concorrência](execution-reliability.md#concurrent-sync-edits). [Revisão independente aprovada](execution-reliability-validation.md#p05--revisão-independente-da-t13) em `d01df90`.
 - [x] P0.6 — Em 18/12/2026, reconciliados T1–T6, T12 e T13. [Dependências e limites dos aceites históricos](execution-reliability-validation.md#p06--reconciliação-de-18122026).
 
 ## P1 — Medir qualidade, economia e assertividade

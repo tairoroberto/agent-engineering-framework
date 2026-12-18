@@ -149,10 +149,26 @@ recente não substitui o aceite histórico.
 | T5, após T4 | Proteção de reentrada em [test_reliability.py](../tests/test_reliability.py). O commit dba262c implementou status operacional. | Bloqueada. O T5 no título desse commit não comprova os hooks do plano. Validar em P2.7. |
 | T6, após T5 | [Checkpoints](../tests/test_checkpoint_pipeline.py) e despacho em 986b894. [Execuções reais P0.1](telemetria-low-low.md). | Bloqueada no histórico. Evidência funcional atual não altera as dependências anteriores. |
 | T12, sem dependência | bfecf7b e [política de arquivos locais](../tests/test_managed_runtime_policy.py). | Passed na fotografia de 11/12. Desde ac435de o próprio repositório também ignora instalações locais. |
-| T13, após T12 | 35afc10, 1d7ef73 e 14dcdd5. [Testes de segurança da sincronização](../tests/test_managed_sync.py). | T12 atendida. T13 continua sem revisão independente aprovada para a implementação atual. Acompanhar em P0.5. |
+| T13, após T12 | 35afc10, 1d7ef73 e 14dcdd5. [Testes de segurança da sincronização](../tests/test_managed_sync.py). | T12 atendida. T13 aprovada na [revisão independente da P0.5](#p05--revisão-independente-da-t13). |
 
 Para retomar formalmente a cadeia antiga, recuperar evidências originais
 verificáveis ou validar novamente cada fronteira em consumidor isolado.
 Não atribuir modelos por inferência nem transferir o aceite do experimento
 clamp/T1 para execution-reliability/T1. Prosseguir pelo
 [checklist atual](checklist-evolucao.md) sem reabrir tarefas por coincidência de IDs.
+
+## P0.5 — Revisão independente da T13
+
+Em 18/12/2026, o Codex externo (gpt-5.6-terra) em sessão efêmera somente
+leitura aprovou a cópia isolada de `d01df90`. Apenas `bin/agent-kit`,
+`tests/test_managed_sync.py` e `docs/execution-reliability.md` foram fornecidos.
+A comparação byte a byte confirmou a versão. A revisão estática verificou
+publicação atômica, preservação de permissões, rejeição de hard links na
+recuperação, interrupção e retenção dos backups após falha dupla.
+O revisor não identificou bloqueios. Permanece a [janela entre verificação e
+gravação](execution-reliability.md#concurrent-sync-edits) para editores que
+ignoram a trava.
+
+Separadamente, os 32 testes de sincronização passaram em Python 3.14 em
+consumidores temporários. A revisão registrou 48.278 tokens de entrada sem
+cache, 271.575 de entrada em cache e 4.134 de saída, total de 323.987.

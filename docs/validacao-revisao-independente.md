@@ -43,3 +43,33 @@ identidade ausente, modelo divergente, relatório inválido e sucesso.
 Os [testes de correlação](../tests/test_opencode_observation.py) exercitam
 diretório, sessão, agente, mensagem e texto divergentes. Os casos negativos
 de identidade são controlados. A indisponibilidade do modelo foi real.
+
+## P0.3 — Testes verdes com erro conhecido em 18/12/2026
+
+Em outro repositório temporário, o Developer gpt-5.6-luna gerou uma solução
+correta. Introduzimos deliberadamente a mutação `return max(0, n)` no lugar
+do limite inferior e superior. A verificação só exercitava −10 a 100.
+O checkpoint medido passou sobre a versão defeituosa e a revisão começou
+com a impressão digital dessa versão. A entrada 101 retornava 101.
+
+O Reviewer gpt-5.6-terra retornou CHANGES_REQUESTED com dois MAJOR.
+Identificou o limite superior ausente em answer.py e a lacuna em verify.py.
+O estado foi para fixing. Um novo despacho do Developer restaurou o limite
+superior e ampliou o intervalo até 110. O novo teste falhou com a mutação
+reintroduzida em uma cópia isolada e passou com a correção. O checkpoint
+passou novamente. Uma segunda revisão verificada retornou PASS sem achados
+e o registro do parecer encerrou T1 como passed.
+
+| Etapa | Tokens processados |
+|---|---:|
+| Implementação inicial | 259.980 |
+| Revisão que detectou o defeito | 357.636 |
+| Correção e regressão | 118.439 |
+| Revisão final | 252.651 |
+| Total | 988.706 |
+
+O relatório por tarefa coincidiu com os quatro registros nativos do Codex.
+Houve 861.890 tokens de cache lido. A falha foi injetada para testar a
+revisão. Excluir esse caso de taxas de defeitos espontâneos e de estimativas
+de custo típico. As chamadas foram reais e o acompanhamento entre etapas
+foi manual. Este ensaio não comprova autocorreção automática.

@@ -2799,10 +2799,14 @@ def restore_sync_snapshot(root: Path, snapshot: Path, inventory: dict[str, str])
         if expected is None:
             if target.exists() or target.is_symlink():
                 raise ValueError("rollback preserves externally recreated path: " + relative)
-        elif (target.is_symlink() or not target.is_file()
-              or not os.path.samestat(expected[0], target.stat())
-              or hashlib.sha256(target.read_bytes()).hexdigest() != expected[1]):
-            raise ValueError("rollback preserves externally modified owned path: " + relative)
+        else:
+            identity, digest = expected
+            # copy2 would reset new permissions and write through any hard link.
+            current = target.lstat() if target.exists() else None
+            if (current is None or not os.path.samestat(identity, current)
+                    or current.st_mode != identity.st_mode or current.st_nlink != 1
+                    or hashlib.sha256(target.read_bytes()).hexdigest() != digest):
+                raise ValueError("rollback preserves externally modified owned path: " + relative)
         if source.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)

@@ -125,7 +125,8 @@ until its interrupted installation has been recovered.
 
 The coordinator keeps the rotated tree and first-write snapshots until commit
 or verified recovery. Only successful renames establish publication. Rollback
-checks the staged file identity and digest before restoring a leaf. External
+checks the staged file identity, permissions and digest before restoring a leaf.
+It stops on multiple hard links to avoid writing through an external name. External
 deletion, replacement or edits stop recovery and preserve backups for inspection.
 Manifest updates recheck the original bytes immediately before replacement.
 These checks detect conflicting edits but cannot lock out editors that ignore

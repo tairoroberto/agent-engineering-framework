@@ -38,7 +38,7 @@ class ManagedSyncTests(unittest.TestCase):
             self.assertTrue(manifest.read_text().endswith('# editor\n'))
 
     def test_external_delete_and_failed_publication_are_not_rolled_back(self):
-        for case in ('delete', 'failed', 'replace'):
+        for case in ('delete', 'failed', 'replace', 'permissions', 'hardlink'):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as raw:
                 root = Path(raw)
                 (root / '.agent-framework.toml').write_text(
@@ -55,9 +55,14 @@ class ManagedSyncTests(unittest.TestCase):
                         with mock.patch.object(agent_kit.os, 'replace', side_effect=collide):
                             agent_kit.write_bytes_atomic(leaf, b'new')
                     leaf.write_bytes(b'old')
+                    leaf.chmod(0o644)
                     agent_kit.write_bytes_atomic(leaf, b'new')
                     if case == 'delete':
                         leaf.unlink()
+                    elif case == 'permissions':
+                        leaf.chmod(0o600)
+                    elif case == 'hardlink':
+                        agent_kit.os.link(leaf, root / 'external')
                     else:
                         other = root / 'external'
                         other.write_bytes(b'new')
@@ -66,6 +71,10 @@ class ManagedSyncTests(unittest.TestCase):
                 with mock.patch.object(agent_kit, '_perform_sync', side_effect=perform):
                     with self.assertRaises((ValueError, OSError)):
                         agent_kit.command_sync(self.sync_args(root))
+                if case == 'permissions':
+                    self.assertEqual(leaf.stat().st_mode & 0o777, 0o600)
+                if case == 'hardlink':
+                    self.assertEqual((root / 'external').read_bytes(), b'new')
                 if case == 'delete':
                     self.assertFalse(leaf.exists())
                 else:

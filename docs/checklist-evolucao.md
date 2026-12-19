@@ -2,7 +2,7 @@
 
 Atualizado em 19/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P1.7.** Calibrar orçamentos de observação e validar Jev.
+**Próxima entrega — P2.1.** Reduzir repetição nas cápsulas preservando as evidências.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -34,7 +34,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 - [x] P1.4 — Em 18/12/2026, [CPU, compactações e consultas repetidas](guia-de-uso.md#trabalho-observado-e-privacidade) com cobertura por entrega. Intervenções, retomadas e conflitos têm registro manual testado. Oito consumidores reavaliados, uma repetição em quatro tentativas OpenCode aceitas. [Teste de privacidade](../tests/test_delivery_usage.py) reproduziu e bloqueou credenciais simuladas, prompts e IDs de sessão nos agrupamentos. Revisão independente aprovada.
 - [x] P1.5 — Em 19/12/2026, [comparação pareada](consumo-pareado.md) com 24 entregas aceitas, 44 sessões e 739.425 tokens. Redução de 52,11% e 49,42% em LOW. Sem economia consistente em MEDIUM ou HIGH.
 - [x] P1.6 — Em 18/12/2026, [quatro defeitos isolados](validacao-revisao-independente.md#detecção-de-regressões-no-framework) detectados em quatro casos e nas quatro reintroduções. As restaurações passaram nas duas versões testadas.
-- [ ] P1.7 — Calibrar orçamentos por tamanho com esses dados. Comparar seleção por custo de entrega aceita com seleção por tentativa, incluindo modelos gratuitos e Jev em modo de observação.
+- [x] P1.7 — Em 19/12/2026, [referências por porte e comparação por aceite](consumo-pareado.md#orçamentos-de-observação) para modelos Codex e OpenCode, inclusive gratuito. Jev 1.14 validado em shadow nos três portes após correção de compatibilidade revisada. Limites apenas observacionais.
 
 ## P2 — Simplificar a execução e validar recuperação
 

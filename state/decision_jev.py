@@ -168,6 +168,41 @@ def _json_loads(raw: bytes) -> Any:
     return json.loads(raw.decode("utf-8"), object_pairs_hook=reject_pairs)
 
 
+def _check_distribution(raw: dict, rounded: bool, *, scored: bool = False) -> None:
+    probabilities = list(raw["probabilities"].values())
+    if any(not _finite(v) or not 0 <= v <= 1 for v in probabilities):
+        raise ValueError
+    if not rounded:
+        if abs(sum(probabilities) - 1) > 1e-6:
+            raise ValueError
+        expected = sum(i * v for i, v in enumerate(probabilities))
+        if scored and not math.isclose(raw["score"], expected, rel_tol=1e-9, abs_tol=1e-9):
+            raise ValueError
+        return
+
+    # The choice wire format rounds each probability and score to hundredths.
+    # Allocate the remaining mass to the lowest/highest indices to bound the mean.
+    if any(round(v, 2) != v for v in probabilities):
+        raise ValueError
+    low = [max(0, v - 0.005) for v in probabilities]
+    high = [min(1, v + 0.005) for v in probabilities]
+    if sum(low) > 1 + 1e-9 or sum(high) < 1 - 1e-9:
+        raise ValueError
+    if scored:
+        def bound(indices):
+            remaining = max(0, 1 - sum(low))
+            total = 0
+            for i in indices:
+                extra = min(remaining, high[i] - low[i])
+                total += i * (low[i] + extra)
+                remaining -= extra
+            return total
+        indices = range(len(low))
+        score = raw["score"]
+        if round(score, 2) != score or not bound(indices) - 0.005000001 <= score <= bound(reversed(indices)) + 0.005000001:
+            raise ValueError
+
+
 def normalize_response(payload: Any, request: DecisionRequest, elapsed_ms: int = 0, *, forbidden_credential: str | None = None) -> ProviderEvaluation:
     try:
         _validate_canonical_request(request)
@@ -177,25 +212,31 @@ def normalize_response(payload: Any, request: DecisionRequest, elapsed_ms: int =
         if forbidden_credential and forbidden_credential in model: raise ValueError
         if any(isinstance(usage[k], bool) or type(usage[k]) is not int or usage[k] < 0 or usage[k] > 1_000_000 for k in usage): raise ValueError
         if list(answers) != [q.key for q in request.schema.questions]: raise ValueError
+        rounded = "choice" in answers["task_type"]
+        choice_key = "choice" if rounded else "selection"
         normalized = []
         for question in request.schema.questions:
             raw = answers[question.key]
-            expected_keys = ("type", "selection", "probabilities", "confidence") if question.kind is DecisionKind.CHOICE else ("type", "score", "legend", "probabilities", "confidence") if question.kind is DecisionKind.SCORE else ("type", "noul")
-            if not isinstance(raw, dict) or list(raw) != list(expected_keys): raise ValueError
+            if question.kind is DecisionKind.CHOICE:
+                expected_keys = ("type", "choice", "confidence", "probabilities") if rounded else ("type", "selection", "probabilities", "confidence")
+            elif question.kind is DecisionKind.SCORE:
+                expected_keys = ("type", "score", "confidence", "legend", "probabilities") if rounded else ("type", "score", "legend", "probabilities", "confidence")
+            else:
+                expected_keys = ("type", "noul")
+            if not isinstance(raw, dict) or tuple(raw) != expected_keys:
+                raise ValueError
             if question.kind is DecisionKind.CHOICE:
                 if raw["type"] != "choice" or not isinstance(raw["probabilities"], dict) or list(raw["probabilities"]) != list(question.options) or not _finite(raw["confidence"]): raise ValueError
-                if not isinstance(raw["selection"], str) or raw["selection"] not in question.options: raise ValueError
-                if abs(sum(raw["probabilities"].values()) - 1) > 1e-6 or any(not _finite(v) or not 0 <= v <= 1 for v in raw["probabilities"].values()): raise ValueError
-                value, confidence = raw["selection"], float(raw["confidence"])
+                if not isinstance(raw[choice_key], str) or raw[choice_key] not in question.options: raise ValueError
+                _check_distribution(raw, rounded)
+                value, confidence = raw[choice_key], float(raw["confidence"])
                 kind = "choice"
             elif question.kind is DecisionKind.SCORE:
                 expected_legend = {str(i): _SCORE_CRITERIA[question.key][question.scale[i]] for i in range(len(question.scale))}
                 expected_indices = [str(i) for i in range(len(question.scale))]
                 if raw["type"] != "score" or not isinstance(raw["legend"], dict) or not isinstance(raw["probabilities"], dict) or list(raw["legend"]) != expected_indices or list(raw["probabilities"]) != expected_indices or raw["legend"] != expected_legend or not _finite(raw["score"]) or not _finite(raw["confidence"]): raise ValueError
                 if not 0 <= raw["score"] <= len(question.scale) - 1: raise ValueError
-                if abs(sum(raw["probabilities"].values()) - 1) > 1e-6 or any(not _finite(v) or not 0 <= v <= 1 for v in raw["probabilities"].values()): raise ValueError
-                expected_score = sum(index * raw["probabilities"][str(index)] for index in range(len(question.scale)))
-                if not math.isclose(raw["score"], expected_score, rel_tol=1e-9, abs_tol=1e-9): raise ValueError
+                _check_distribution(raw, rounded, scored=True)
                 value, confidence = question.scale[min(len(question.scale) - 1, math.floor(raw["score"] + 0.5))], float(raw["confidence"])
                 kind = "score"
             else:

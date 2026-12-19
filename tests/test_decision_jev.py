@@ -361,6 +361,26 @@ class JevHttpContractTest(JevDecisionProviderTest):
         self.assertNotIn("close-sentinel", str(raised.exception))
         self.assertEqual(1, len(opener.calls))
 
+    def test_observed_choice_and_rounded_score_contract(self):
+        payload = json.loads((Path(__file__).parent / "fixtures/decision/jev-http-response.json").read_text())
+        answers = payload["answers"]
+        answers["task_type"] = dict(type="choice", choice="feature", confidence=0.45,
+                                    probabilities=dict(bug=0, feature=0.59, maintenance=0, unknown=0.41))
+        for name in ("complexity", "risk", "architectural_impact"):
+            raw = answers[name]
+            answers[name] = dict(type="score", score=0.01, confidence=1, legend=raw["legend"],
+                                 probabilities={"0":1, "1":0, "2":0, "3":0, "4":0})
+        evaluation = normalize_response(payload, self.request())
+        self.assertEqual(["feature", 1, 1, 1], [a.value for a in evaluation.result.answers[:4]])
+        for patch in ({"score":0.5}, {"score":0.08}, {"confidence":1.1},
+                      {"probabilities":{"0":0.9, "1":0, "2":0, "3":0, "4":0}}):
+            with self.subTest(patch=patch), self.assertRaises(ProviderError):
+                data = {**answers, "risk":{**answers["risk"], **patch}}
+                normalize_response({**payload, "answers":data}, self.request())
+        answers["task_type"]["selection"] = "feature"
+        with self.assertRaises(ProviderError):
+            normalize_response(payload, self.request())
+
     def test_weighted_score_mismatch_is_invalid(self):
         payload = json.loads((Path(__file__).parent / "fixtures/decision/jev-http-response.json").read_text())
         payload["answers"]["complexity"]["score"] = 2

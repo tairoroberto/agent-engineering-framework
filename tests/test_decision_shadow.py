@@ -182,6 +182,7 @@ class DecisionShadowTests(unittest.TestCase):
                 with self.assertRaises(DecisionConfigError):
                     DecisionConfig.from_manifest({"decision": {"jev": {key: "secret"}}})
 
+    @patch.dict("os.environ", {"TYPESAFE_API_KEY": ""})
     def test_configured_order_fallback_and_policy_loop_facts(self):
         config = DecisionConfig.from_manifest({"decision": {"enabled": True, "providers": ["mock", "jev", "deterministic-safe"]}})
         with tempfile.TemporaryDirectory() as directory:

@@ -71,3 +71,49 @@ Para repetir, use x e y no produto cartesiano de {-101, -16, -15, -14,
    ou x + y nos demais casos.
 2. Retorne b se x = y, ou max(0, max(x,y) − k).
 3. Se ambos forem positivos, retorne min(b, xy). Senão, retorne −|x + y|.
+
+## Orçamentos de observação
+
+Para exercícios equivalentes aos dois casos de cada porte, use o maior total
+aceito em `d26315f` arredondado para cima ao milhar como referência inicial.
+Ultrapassar o valor indica que vale investigar a sessão. Essa referência não
+interrompe testes ou revisão e não altera o roteamento de outros projetos.
+
+| CLI | Porte | Média por chamada de papel | Média por aceite | Referência por entrega |
+|---|---|---:|---:|---:|
+| Codex | LOW | 17.775,5 | 17.775,5 | 18.000 |
+| Codex | MEDIUM | 18.635 | 37.270 | 38.000 |
+| Codex | HIGH | 18.806,75 | 37.613,5 | 38.000 |
+| OpenCode | LOW | 15.859 | 15.859 | 16.000 |
+| OpenCode | MEDIUM | 13.441,25 | 26.882,5 | 27.000 |
+| OpenCode | HIGH | 16.396,25 | 32.792,5 | 33.000 |
+
+O denominador por chamada é a quantidade de sessões de implementação e
+revisão. A medida por aceite inclui todas essas sessões. Na comparação de
+pares elegíveis, minimizar tokens por sessão ou por aceite favoreceu o par
+OpenCode em cada porte. Não houve falhas para distinguir taxas de retrabalho.
+Para LOW no OpenCode, comparar versões por sessão favoreceria a antiga
+(15.675,75 contra 15.859), embora ela tenha consumido 31.351,5 por aceite.
+Uma sessão barata pode, portanto, inverter a decisão. Os dados não separam
+efeito do modelo e da CLI e não justificam trocar o provedor padrão.
+
+## Jev em observação
+
+Em 19/12/2026, as três primeiras consultas caíram em `deterministic-safe`.
+O Jev 1.14.0 retornava HTTP 200 com o campo `choice` e números arredondados.
+O [adaptador](../state/decision_jev.py) agora aceita esse formato e preserva
+as verificações do anterior. [Testes do contrato](../tests/test_decision_jev.py).
+
+Após a correção, o Jev analisou o caso 1 dos três portes em modo shadow.
+A rota antes e depois da consulta permaneceu idêntica. Cada linha representa
+uma consulta adicional antes da execução, fora das 44 sessões do comparativo.
+
+| Porte | Entrada | Saída | Total | Latência | Recomendação |
+|---|---:|---:|---:|---:|---|
+| LOW | 912 | 181 | 1.093 | 229 ms | BALANCED, escalonar |
+| MEDIUM | 946 | 181 | 1.127 | 212 ms | BALANCED, escalonar |
+| HIGH | 1.036 | 181 | 1.217 | 242 ms | REASONING, escalonar |
+
+Não há evidência de economia ao automatizar essas sugestões. O total de
+3.437 cobre só as três consultas válidas. As consultas de diagnóstico e as
+primeiras tentativas rejeitadas não têm medição completa de uso no relatório.

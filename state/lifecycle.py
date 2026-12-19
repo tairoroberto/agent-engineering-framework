@@ -48,7 +48,9 @@ def handle(root: Path, event: str) -> dict:
                 return recovered
             value = recovered["checkpoint"]
         else:
-            value = execution.checkpoint(root, feature, task, scope, ["resume-from-canonical-state"])
+            passed = tool.task_record(state, task).get("status") == "passed"
+            pending = [] if passed else ["resume-from-canonical-state"]
+            value = execution.checkpoint(root, feature, task, scope, pending)
         return {"result": "CHECKPOINTED", "references": value["references"],
                 "state": f".specs/features/{feature}/state.json"}
     if event == "checkpoint":

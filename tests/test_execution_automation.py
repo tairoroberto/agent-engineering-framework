@@ -50,12 +50,14 @@ class FixReservationTests(unittest.TestCase):
         self.assertEqual(lifecycle.handle(self.root, 'resume')['checkpoint'], original)
 
     def test_lifecycle_switches_after_completed_checkpoint(self):
-        from state import execution
         state = automation.state_tool.load('example')
         state['tasks']['T1']['status'] = 'passed'
         state['tasks']['T2'] = automation.state_tool.default_task_state()
         automation.state_tool.save('example', state)
-        execution.checkpoint(self.root, 'example', 'T1', ['source.txt'], [])
+        manifest = self.root / '.agent-framework.toml'
+        manifest.write_text('[lifecycle]\nenabled = true\nfeature = "example"\ntask = "T1"\nscope = ["source.txt"]\n')
+        lifecycle.handle(self.root, 'before-compact')
+        self.assertEqual(lifecycle.handle(self.root, 'resume')['checkpoint']['pendingActions'], [])
         (self.root / '.agent-framework.toml').write_text(
             '[lifecycle]\nenabled = true\nfeature = "example"\ntask = "T2"\nscope = ["source.txt"]\n')
         with self.assertRaisesRegex(ValueError, 'CHECKPOINT_MISMATCH'):

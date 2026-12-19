@@ -1301,14 +1301,17 @@ def available_route(contract: dict[str, Any], failures: list[dict[str, Any]]) ->
 
 def execution_command(root: Path, route: dict[str, Any], capsule: dict[str, Any]) -> list[str]:
     """Build only fresh-session commands. Resume and fork never appear here."""
-    payload = f'PROVIDER: {route["provider"]}\n' + json.dumps({"dispatch": "fresh", "capsule": capsule}, ensure_ascii=False)
     harness = route["harness"]
+    optional = {"dependencies", "paths", "decisions", "knownFailures", "reviewFindings", "developerClosure"}
+    compact = {k: v for k, v in capsule.items() if k not in optional or v not in (None, [])}
+    separator = "\n\n" if harness == "opencode" else "\n"
+    payload = f'PROVIDER: {route["provider"]}{separator}' + json.dumps(
+        {"dispatch": "fresh", "capsule": compact}, ensure_ascii=False, separators=(",", ":"))
     binary = shutil.which(harness if harness != "codex" else "codex")
     if not binary:
         raise ValueError(f"HARNESS_UNAVAILABLE: {harness} executable was not found")
     if harness == "opencode":
         standalone = ["--standalone"] if opencode_compat.installed_major(root) == 2 else []
-        payload = f"PROVIDER: {route['provider']}\n\n{payload}"
         return [binary, "run", *standalone, "--format", "json", "--agent", route["agent"], "--model", route["model"], payload]
     if harness == "codex":
         permission_args: list[str] = []

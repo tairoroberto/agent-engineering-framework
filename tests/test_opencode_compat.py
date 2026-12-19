@@ -171,6 +171,23 @@ class OpenCodeCompatibilityTest(unittest.TestCase):
             models = catalog.probe_native_providers(ROOT, "opencode", ["copilot"])
             self.assertEqual("copilot", models[0]["provider"])
 
+    def test_compact_dispatch_preserves_evidence_and_omits_only_absent_context(self):
+        capsule = dict(objective="Fix boundary", acceptanceCriteria=["ac-1"], decisions=["keep API"],
+                       dependencies=[], paths=["answer.py"], gates=["check"], reviewFindings=[],
+                       developerClosure={"gateIds":["unit"], "sourceFingerprint":"a"*64},
+                       knownFailures=["check failed"], firstGate={"command":"python verify.py"},
+                       partialChanges="diff evidence", customEmpty=[], enabled=False)
+        for harness in ("opencode", "codex"):
+            route = dict(harness=harness, agent="developer", provider="openai", model="example",
+                         reasoningEffort="low")
+            with patch.object(compat, "installed_major", return_value=2), patch.object(activity.shutil, "which", return_value="/fake"):
+                wire = activity.execution_command(ROOT, route, capsule)[-1]
+            self.assertEqual(wire.count("PROVIDER: openai"), 1)
+            value = json.loads(wire.split("\n", 1)[1])
+            self.assertEqual(value["capsule"], {k:v for k,v in capsule.items()
+                                                 if k not in ("dependencies", "reviewFindings")})
+            self.assertLess(len(wire), len(json.dumps({"dispatch":"fresh","capsule":capsule})))
+
     def test_fresh_dispatch_uses_isolated_v2_server_and_no_auto_approval(self):
         route = {"harness": "opencode", "agent": "developer", "model": "openai/gpt-5.5", "provider": "openai"}
         for major in (1, 2):

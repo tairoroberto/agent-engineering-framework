@@ -24,9 +24,9 @@ except ImportError:
     import state as state_tool
 
 
-def git(root: Path, *args: str) -> str:
+def git(root: Path, *args: str, pass_fds: tuple[int, ...] = ()) -> str:
     result = subprocess.run(["git", "--no-optional-locks", *args], cwd=root,
-                            capture_output=True, text=True, timeout=15, check=False)
+                            capture_output=True, text=True, timeout=15, check=False, pass_fds=pass_fds)
     if result.returncode:
         raise ValueError(f"GIT_FAILED: {' '.join(args[:2])}")
     return result.stdout.strip()

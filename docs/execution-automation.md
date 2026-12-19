@@ -121,3 +121,21 @@ source or state without overwriting evidence. Reconcile stale artifacts
 before creating a new explicit checkpoint. Switching task or scope requires
 a completed prior checkpoint with no pending actions. Resume never switches
 implicitly. No Headroom dependency was added without measured savings.
+
+## P2.6 live parallel worktrees
+
+On 2026-12-19, two Codex gpt-5.6-luna Developers ran in a single batch in
+separate leased worktrees of a disposable repository. Each edited its own
+Python function, with +1 and +2 as separate requirements. Both checkpoints
+passed (202,627 and 111,552 processed tokens). A competing change returning
+n + 77 on a third branch produced an actual integration conflict detected by
+`git merge-tree --write-tree`. The competing branch and a local untracked
+note survived. Merging the two compatible branches passed all 402 checks.
+
+If creation or release was interrupted, inspect the registry, then use the
+existing explicit release with the original owner and run ID. For a missing
+checkout, release clears only a transitional reservation with the expected
+path and no matching Git worktree path or checked-out branch. An active
+missing checkout remains blocked. A surviving Git add/remove subprocess
+inherits the registry lock. The [tests](../tests/test_reliability_worktrees.py)
+simulate the surviving child, interrupted stages and stale registration.

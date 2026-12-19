@@ -30,7 +30,8 @@ def registry(root: Path):
             temporary = path.with_suffix(f".{os.getpid()}.tmp")
             temporary.write_text(json.dumps(records, indent=2) + "\n")
             os.replace(temporary, path)
-        yield common, records, persist
+        # A surviving Git child must keep reservations locked if its parent dies.
+        yield common, records, persist, lock.fileno()
 
 
 def key_for(feature: str, task: str) -> str:
@@ -53,7 +54,7 @@ def create(root: Path, feature: str, task: str, *, owner: str, run_id: str,
     resources = sorted(set(resources or []))
     if any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", value) for value in resources):
         raise ValueError("invalid resource")
-    with registry(root) as (common, records, persist):
+    with registry(root) as (common, records, persist, lock_fd):
         if key in records:
             value = records[key]
             if any(value[field] != expected for field, expected in (
@@ -83,14 +84,14 @@ def create(root: Path, feature: str, task: str, *, owner: str, run_id: str,
         records[key] = value
         # Reserve resources durably before Git creates any independently writable checkout.
         persist()
-        git(root, "worktree", "add", "-b", branch, str(path), base)
+        git(root, "worktree", "add", "-b", branch, str(path), base, pass_fds=(lock_fd,))
         value["lifecycle"] = "active"
         persist()
         return value
 
 
 def inspect(root: Path) -> list[dict]:
-    with registry(root) as (_common, records, _persist):
+    with registry(root) as (_common, records, _persist, _fd):
         values = []
         for value in records.values():
             path = Path(value["path"])
@@ -105,7 +106,7 @@ def inspect(root: Path) -> list[dict]:
 
 def release(root: Path, feature: str, task: str, *, owner: str, run_id: str) -> None:
     key = key_for(feature, task)
-    with registry(root) as (_common, records, persist):
+    with registry(root) as (_common, records, persist, lock_fd):
         value = records.get(key)
         if value is None:
             return
@@ -118,6 +119,19 @@ def release(root: Path, feature: str, task: str, *, owner: str, run_id: str) -> 
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise ValueError("WORKTREE_EXECUTING: cannot release live worker") from error
+        if value.get("lifecycle") in {"creating", "releasing"}:
+            # A crash may precede Git add or follow Git remove. Never prune Git
+            # metadata, checkout files or branches when reconciling a lease.
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                fields = git(root, "worktree", "list", "--porcelain", "-z").split("\0")
+                if (path == _common / "agent-workspaces" / feature / task
+                        and f"worktree {path}" not in fields
+                        and f"branch refs/heads/{value['branch']}" not in fields):
+                    del records[key]
+                    persist()
+                    return
         if not path.is_dir():
             raise ValueError("WORKTREE_MISSING: recover explicitly before releasing")
         if (git(path, "rev-parse", "--show-toplevel") != str(path.resolve())
@@ -129,16 +143,16 @@ def release(root: Path, feature: str, task: str, *, owner: str, run_id: str) -> 
             raise ValueError("UNINTEGRATED_WORK: preserve committed implementation")
         value["lifecycle"] = "releasing"
         persist()
-        git(root, "worktree", "remove", str(path))
+        git(root, "worktree", "remove", str(path), pass_fds=(lock_fd,))
         del records[key]
         persist()
 
 
 @contextmanager
 def execution_lease(root: Path, feature: str, task: str, owner: str, run_id: str):
-    with registry(root) as (common, records, _persist):
+    with registry(root) as (common, records, _persist, _fd):
         value = records.get(key_for(feature, task))
-        if (not value or value["owner"] != owner or value["run"] != run_id
+        if (not value or value.get("lifecycle") != "active" or value["owner"] != owner or value["run"] != run_id
                 or Path(value["path"]).resolve() != root.resolve()
                 or git(root, "branch", "--show-current") != value["branch"]):
             raise ValueError("WORKTREE_LEASE_MISMATCH")

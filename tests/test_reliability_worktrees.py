@@ -1,4 +1,6 @@
+import fcntl
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,7 +88,7 @@ class WorktreeTests(unittest.TestCase):
 
     def test_rel04_interrupted_creation_keeps_resource_reserved(self):
         original = worktrees.git
-        def interrupted(root, *args):
+        def interrupted(root, *args, **kwargs):
             if args[:2] == ("worktree", "add"):
                 raise ValueError("simulated crash")
             return original(root, *args)
@@ -96,6 +98,50 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual("RECOVERY_REQUIRED", worktrees.inspect(self.root)[0]["health"])
         with self.assertRaisesRegex(ValueError, "RESOURCE"):
             self.create("T2", resources=["emulator"])
+        worktrees.release(self.root, "feature", "T1", owner="developer", run_id="run-1")
+        self.assertEqual([], worktrees.inspect(self.root))
+        self.assertEqual("active", self.create("T2", resources=["emulator"])["lifecycle"])
+
+    def test_surviving_git_child_keeps_registry_locked(self):
+        original = subprocess.run
+        children = []
+        def interrupt(command, **kwargs):
+            if "add" in command and "worktree" in command:
+                children.append(subprocess.Popen(
+                    [sys.executable, "-c", "import sys; sys.stdin.read()"],
+                    stdin=subprocess.PIPE, pass_fds=kwargs.get("pass_fds", ())))
+                raise ValueError("parent interrupted")
+            return original(command, **kwargs)
+        try:
+            with patch.object(subprocess, "run", side_effect=interrupt):
+                with self.assertRaisesRegex(ValueError, "parent interrupted"):
+                    self.create()
+            with (self.root / ".git/agent-framework-worktrees.lock").open() as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            for child in children:
+                child.communicate(timeout=5)
+        worktrees.release(self.root, "feature", "T1", owner="developer", run_id="run-1")
+        self.assertEqual([], worktrees.inspect(self.root))
+
+    def test_interrupted_release_only_clears_unregistered_missing_tree(self):
+        lease = self.create()
+        path = Path(lease["path"])
+        with worktrees.registry(self.root) as (_, records, persist, _fd):
+            records["feature/T1"]["lifecycle"] = "releasing"
+            persist()
+        with self.assertRaisesRegex(ValueError, "WORKTREE_LEASE_MISMATCH"):
+            with worktrees.execution_lease(path, "feature", "T1", "developer", "run-1"):
+                self.fail("interrupted lease cannot dispatch")
+        moved = path.with_name("moved")
+        path.rename(moved)
+        with self.assertRaisesRegex(ValueError, "WORKTREE_MISSING"):
+            worktrees.release(self.root, "feature", "T1", owner="developer", run_id="run-1")
+        moved.rename(path)
+        self.git("worktree", "remove", str(path))
+        worktrees.release(self.root, "feature", "T1", owner="developer", run_id="run-1")
+        self.assertEqual([], worktrees.inspect(self.root))
 
 
 if __name__ == "__main__":

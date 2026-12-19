@@ -59,8 +59,7 @@ formatters still need an appropriate project adapter. OpenCode sync generates
 `plugins/framework-reliability.js`; it does not modify ai-memory plugins. Disabled
 lifecycle adds no context. Enabled V1 compaction awaits a checkpoint and appends
 artifact references without replacing the native prompt. Enabled unsupported
-runtimes throw an explicit error. Native runtime cancellation behavior and V2
-delivery are not established by unit tests. Restart OpenCode after syncing the
+runtimes throw an explicit error. Native runtime cancellation behavior is not established by unit tests. For V2, use the opt-in package below. Restart OpenCode after syncing the
 plugin. No automatic compaction threshold or model inference is implemented.
 
 Hard OS kill/power loss cannot run process cleanup. Catchable interruption and
@@ -139,3 +138,30 @@ path and no matching Git worktree path or checked-out branch. An active
 missing checkout remains blocked. A surviving Git add/remove subprocess
 inherits the registry lock. The [tests](../tests/test_reliability_worktrees.py)
 simulate the surviving child, interrupted stages and stale registration.
+
+## P2.7 native OpenCode checks
+
+On 2026-12-19, isolated homes and local servers ran OpenCode 1.19.6 and
+2.1.2 with Python 3.14 on PATH. A single write tool invocation created a
+lowercase sample in each. A [native formatter](https://opencode.ai/docs/formatters/)
+uppercased it exactly once without a separate model request for formatting.
+The sessions used a model to generate the write. The V1 command took longer
+to exit than the write itself. Both processes exited successfully.
+
+An explicit native summarization request on V1 and a compaction request on
+V2 each produced a persisted checkpoint for T1. The local V1 adapter was
+configured explicitly for this test. V2 requires a plugin directory. A bare
+file was rejected and an empty second compaction had nothing to summarize.
+The successful V2 event followed a new message. Native session totals at
+inspection were 17,130 tokens for V1 and 23,384 for V2, including activity
+beyond the formatter. They are not formatter costs.
+
+For V2, sync the consumer, configure lifecycle as above and append
+`./.agent-managed/agent-engineering-framework/harness/opencode-lifecycle-v2`
+to the existing project-level `plugins` array in root `opencode.json`.
+Restart OpenCode. The [V2 server plugin](https://opencode.ai/docs/build/plugins/server)
+uses the host SDK. No global installation is needed. Keep the V1 plugin
+for V1 only. Require Python 3.11+ as `python3` on PATH. Test the event in a
+disposable checkout and confirm `state/lifecycle.py resume` reports READY.
+Remove the entry to opt out. A hook failure does not prove the host
+cancelled the underlying operation. Inspect state before resuming.

@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +19,45 @@ kit = SourceFileLoader("agent_kit_compat", str(ROOT / "bin/agent-kit")).load_mod
 
 
 class OpenCodeCompatibilityTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node required for OpenCode plugin contract")
+    def test_v2_compaction_preserves_context_and_rejects_stale_evidence(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sdk = root / "node_modules/@opencode/plugin"
+            sdk.mkdir(parents=True)
+            (sdk / "package.json").write_text('{"type":"module","exports":"./index.js"}')
+            (sdk / "index.js").write_text("export const Plugin = {define: x => x}")
+            plugin = root / "plugin"
+            shutil.copytree(ROOT / "harness/opencode-lifecycle-v2", plugin)
+            state = root / ".agent-managed/agent-engineering-framework/state"
+            state.mkdir(parents=True)
+            (root / "python3").symlink_to(sys.executable)
+            (state / "lifecycle.py").write_text(
+                'import sys\nassert sys.argv[1:] == ["before-compact"]\ndata=open("result").read(); print(data)\n'
+                'sys.exit(1 if "SOURCE_CHANGED" in data or "STATE_CHANGED" in data else 0)')
+            script = """
+              import plugin from "./plugin/index.mjs";
+              import assert from "node:assert/strict";
+              import {writeFileSync} from "node:fs";
+              let hook;
+              await plugin.setup({location:{directory:process.cwd()},session:{
+                hook(name,fn){assert.equal(name,"compaction");hook=fn}
+              }});
+              const event={system:[{type:"text", text:"original"}]};
+              const set=(result)=>writeFileSync("result",JSON.stringify({result,state:"state.json",references:["tasks.md"]}));
+              set("DISABLED"); await hook(event); assert.equal(event.system.length,1);
+              for (const status of ["BLOCKED", "STATE_CHANGED", "SOURCE_CHANGED"]) {
+                set(status); await assert.rejects(hook(event));
+                assert.deepEqual(event.system,[{type:"text", text:"original"}]);
+              }
+              set("CHECKPOINTED"); await hook(event);
+              assert.equal(event.system.length,2);
+              assert.equal(event.system[0].text,"original");
+              assert.match(event.system[1].text,/state.json.*tasks.md/);
+            """
+            subprocess.run(["node", "--input-type=module", "-e", script], cwd=root, check=True,
+                           env={**os.environ, "PATH":str(root)+os.pathsep+os.environ["PATH"]}, timeout=20)
+
     def test_reinstall_manifest_preserves_authorized_provider_order(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

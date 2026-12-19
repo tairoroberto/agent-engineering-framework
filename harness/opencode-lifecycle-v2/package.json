@@ -1,0 +1,6 @@
+{
+  "name": "agent-framework-lifecycle",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.mjs" }
+}

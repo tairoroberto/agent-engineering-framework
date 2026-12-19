@@ -28,12 +28,29 @@ def handle(root: Path, event: str) -> dict:
             or not tool.WORK_ITEM_RE.fullmatch(str(task)) or not isinstance(scope, list)
             or any(not isinstance(item, str) for item in scope)):
         raise ValueError("LIFECYCLE_TASK_REQUIRED")
-    if event in {"before-compact", "before-stop"}:
-        value = execution.checkpoint(root, feature, task, scope, ["resume-from-canonical-state"])
-        return {"result": "CHECKPOINTED", "references": value["references"],
-                "state": f".specs/features/{feature}/state.json"}
+    state = tool.load(feature)
+    saved = state.get("checkpoint")
+    if saved is not None:
+        previous = state["tasks"].get(saved["task"], {})
+        completed = (previous.get("status") == saved["status"] == "passed"
+                     and not saved["pendingActions"])
+        matches = saved["task"] == task and tool.normalized_scope(saved["scope"]) == tool.normalized_scope(scope)
+        if not matches:
+            if event == "resume" or not completed:
+                raise ValueError("LIFECYCLE_CHECKPOINT_MISMATCH")
+            saved = None
     if event == "resume":
         return execution.recover(root, feature)
+    if event in {"before-compact", "before-stop"}:
+        if saved is not None:
+            recovered = execution.recover(root, feature)
+            if recovered["status"] != "READY":
+                return recovered
+            value = recovered["checkpoint"]
+        else:
+            value = execution.checkpoint(root, feature, task, scope, ["resume-from-canonical-state"])
+        return {"result": "CHECKPOINTED", "references": value["references"],
+                "state": f".specs/features/{feature}/state.json"}
     if event == "checkpoint":
         name = settings.get("checkpoint")
         if not isinstance(name, str):

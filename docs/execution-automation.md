@@ -102,3 +102,22 @@ This controlled exercise tests the recovery loop, not spontaneous error rates.
 The [reservation tests](../tests/test_execution_automation.py) separately
 verified persistence across reloads, three permitted fix reservations and a
 blocked fourth. The initial implementation precedes this fix budget.
+
+## P2.4 interruption and handoff
+
+On 2026-12-19 a disposable consumer saved a synthetic clamp specification,
+design decision, T1 and a Codex expression checked against 625 input pairs.
+The explicit `before-compact` event retained the pending independent review.
+A fresh process recovered READY and rebuilt the review input from these
+artifacts. OpenCode returned PASS. Codex consumed 17,392 tokens and OpenCode
+15,003. A separate replay terminated the lifecycle process with SIGTERM
+after the event. A new process recovered the pending review and the state
+file remained byte-identical. The event was invoked explicitly. This does
+not prove automatic hook delivery by either product.
+
+A lifecycle event previously replaced the pending review with a generic
+resume action. It now checks the prior checkpoint and reports changed
+source or state without overwriting evidence. Reconcile stale artifacts
+before creating a new explicit checkpoint. Switching task or scope requires
+a completed prior checkpoint with no pending actions. Resume never switches
+implicitly. No Headroom dependency was added without measured savings.

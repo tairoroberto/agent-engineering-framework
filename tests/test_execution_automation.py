@@ -32,6 +32,37 @@ class FixReservationTests(unittest.TestCase):
         self.assertEqual('SOURCE_CHANGED', lifecycle.handle(self.root, 'resume')['status'])
         self.assertNotIn('session', json.dumps(automation.state_tool.load('example')))
 
+    def test_lifecycle_preserves_review_and_detects_changes_before_stop(self):
+        from state import execution
+        (self.root / '.agent-framework.toml').write_text(
+            '[lifecycle]\nenabled = true\nfeature = "example"\ntask = "T1"\nscope = ["source.txt"]\n')
+        original = execution.checkpoint(self.root, 'example', 'T1', ['source.txt'], ['independent-review'])
+        lifecycle.handle(self.root, 'before-compact')
+        self.assertEqual(lifecycle.handle(self.root, 'resume')['checkpoint'], original)
+        manifest = self.root / '.agent-framework.toml'
+        manifest.write_text(manifest.read_text().replace('T1', 'T2'))
+        for event in ('resume', 'before-stop', 'checkpoint'):
+            with self.assertRaisesRegex(ValueError, 'CHECKPOINT_MISMATCH'):
+                lifecycle.handle(self.root, event)
+        manifest.write_text(manifest.read_text().replace('T2', 'T1'))
+        self.source.write_text('edit after tests')
+        self.assertEqual(lifecycle.handle(self.root, 'before-stop')['status'], 'SOURCE_CHANGED')
+        self.assertEqual(lifecycle.handle(self.root, 'resume')['checkpoint'], original)
+
+    def test_lifecycle_switches_after_completed_checkpoint(self):
+        from state import execution
+        state = automation.state_tool.load('example')
+        state['tasks']['T1']['status'] = 'passed'
+        state['tasks']['T2'] = automation.state_tool.default_task_state()
+        automation.state_tool.save('example', state)
+        execution.checkpoint(self.root, 'example', 'T1', ['source.txt'], [])
+        (self.root / '.agent-framework.toml').write_text(
+            '[lifecycle]\nenabled = true\nfeature = "example"\ntask = "T2"\nscope = ["source.txt"]\n')
+        with self.assertRaisesRegex(ValueError, 'CHECKPOINT_MISMATCH'):
+            lifecycle.handle(self.root, 'resume')
+        lifecycle.handle(self.root, 'before-stop')
+        self.assertEqual(lifecycle.handle(self.root, 'resume')['checkpoint']['task'], 'T2')
+
     def test_invalid_counter_never_grants_reservation(self):
         state = automation.state_tool.load('example')
         state['metrics']['tasks']['T1'] = {'automaticFixAttempts': float('nan')}

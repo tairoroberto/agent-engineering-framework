@@ -924,3 +924,23 @@ reabre. Depois que a capacidade voltar, gere e aprove uma nova proposta.
 Propostas e planos carregam `contractHash`. Editar o arquivo manualmente, ou
 alterar manifesto, agentes, regras, política ou catálogo, invalida o contrato
 (`PROPOSAL_INTEGRITY`, `PLAN_INTEGRITY` ou `PLAN_STALE`); gere uma nova proposta.
+
+## Migração de consumidores em 19/12/2026
+
+1. Comece por uma cópia descartável autorizada. Registre a versão instalada,
+   o estado Git e as personalizações. Confira a configuração e as pendências
+   antes de sincronizar. Preserve backups de sincronizações interrompidas.
+2. Siga o fluxo de atualização do projeto existente. Confira o diff dos
+   adaptadores e do manifesto. Mantenha decisões e revisões já exigidas.
+   LOW/LOW só fecha diretamente com teste medido. Para trabalho de maior
+   risco ou complexidade, valide também a identidade do revisor.
+3. Declare critérios de teste conforme [qualidade por entrega](#qualidade-por-entrega).
+   O histórico sem contadores continua incompleto. Confira amostras, cache
+   e preço antes de comparar com os [ensaios sintéticos](consumo-pareado.md).
+4. No OpenCode, siga [a configuração por versão](execution-automation.md#p27-native-opencode-checks).
+   O plugin V2 exige adesão explícita. Jev permanece opcional e em observação.
+5. Execute uma tarefa pequena e uma revisada, interrompa e retome uma etapa
+   e confira recibos, decisões e pendências. Se houver conflito, preserve os
+   arquivos locais e siga a [recuperação](execution-reliability.md#concurrent-sync-edits).
+   Os [limites do isolamento](execution-reliability-validation.md#p28--isolamento-local)
+   continuam aplicáveis. A validação em um consumidor real está pendente.

@@ -50,8 +50,8 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 ## P3 — Adoção e fechamento
 
 - [ ] P3.1 — Selecionar um consumidor real autorizado e validar instalação, atualização, execução de baixo risco e recuperação sem perda de personalizações.
-- [ ] P3.2 — Consolidar auditoria, decisões, evidências e limitações. Atualizar guia, histórico de mudanças e instruções de migração conforme o que foi comprovado.
-- [ ] P3.3 — Executar a suíte integrada final, obter revisão independente do conjunto e registrar versão, commit e resultado publicado. Manter pendentes as integrações sem autorização.
+- [x] P3.2 — Em 19/12/2026, [migração](guia-de-uso.md#migração-de-consumidores-em-19122026), [histórico](../CHANGELOG.md) e limites consolidados com links para os ensaios. Adoção real permanece na P3.1.
+- [ ] P3.3 — Executar a suíte integrada final, obter revisão independente do conjunto e registrar versão, commit e resultado publicado. Em 19/12/2026, 512 testes aprovados na revisão 9686be4. Revisão local da rodada de produção desde d26315f, com correção de retomada confirmada. Falta fechar o conjunto após a P3.1. Não foi publicada uma nova versão de distribuição.
 
 ## Referências
 

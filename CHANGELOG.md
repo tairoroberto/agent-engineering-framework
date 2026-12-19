@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Delivery quality and operating costs — 2026-12-19
+
+- Track attempts through acceptance, measured checks, fixes, timings and sample coverage. Preserve unknown costs and distinguish observations from manual counters.
+- Keep tests mandatory for single-developer LOW/LOW work. Preserve independent review for higher classes and verify the reviewer against native evidence.
+- Support Jev 1.14 rounded responses in shadow mode. Reduce repeated dispatch context and protect pending reviews across compaction.
+- Add an optional OpenCode V2 lifecycle package and safer recovery for interrupted worktree reservations. See [migration notes](docs/guia-de-uso.md#migração-de-consumidores-em-19122026) and [paired measurements](docs/consumo-pareado.md).
+
 - Restore runtime-selection contracts that were documented and tested but missing from `main`: `review_pairs` (Reviewer must be a different, explicitly stronger model; missing pair blocks with `REVIEW_PAIR_REQUIRED`), `provider.order` consumption priority and `--provider-order`, provider-scoped `credits_exhausted`/`authentication` failover, proposal/plan `contractHash` integrity, configuration fingerprint invalidation, preserved persisted QA requirements on sync, serialized CLI dispatch and unverified model/effort receipts.
 - Accept `jarvix-gateway` as a manifest provider and ship default `reviewPairs` in generated OpenCode, Codex and Claude routing.
 - When the router's cheapest Developer has no declared review pair, propose the next eligible Developer that has one instead of blocking.

@@ -796,6 +796,17 @@ def adapter_template_options(harness: str, data: dict, catalog: dict | None) -> 
     }
 
 
+def project_codex_config(root: Path, target: Path) -> bool:
+    if target != root / ".codex/config.toml" or not (target.is_file() or target.is_symlink()):
+        return False
+    ledger = root / HARNESS_RECORD
+    try:
+        record = json.loads(ledger.read_text(encoding="utf-8")) if ledger.is_file() else {}
+    except json.JSONDecodeError:
+        return True
+    return not isinstance(record, dict) or ".codex/config.toml" not in record
+
+
 def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = False, extra_models: list[dict] | None = None, allowed_providers: list[str] | None = None) -> list[str]:
     if data.get("harness", {}).get("managed_adapters", True) is False:
         return []
@@ -824,6 +835,8 @@ def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = Fal
         ).items():
             target_relative = (HARNESS_DIRS[harness] / relative).as_posix()
             target = root / target_relative
+            if project_codex_config(root, target):
+                continue
             expected = content.encode("utf-8")
             current = target.read_bytes() if target.is_file() else None
             known = record.get(target_relative)
@@ -3118,6 +3131,8 @@ def command_doctor(args: argparse.Namespace) -> None:
             )
             for relative, content in expected_files.items():
                 target = root / HARNESS_DIRS[harness] / relative
+                if project_codex_config(root, target):
+                    continue
                 actual = target.read_text(encoding="utf-8") if target.is_file() else ""
                 if actual != content:
                     errors.append(f"{harness} adapter missing or stale: {target.relative_to(root)}")
@@ -3695,6 +3710,7 @@ def command_diff(args: argparse.Namespace) -> None:
                     orchestrator_model=data.get("orchestrator_model") if harness == data["harnesses"][0] else None,
                     **adapter_template_options(harness, data, catalog),
                 ).items()
+                if not project_codex_config(root, root / HARNESS_DIRS[harness] / relative)
                 if not (root / HARNESS_DIRS[harness] / relative).is_file()
                 or (root / HARNESS_DIRS[harness] / relative).read_text(encoding="utf-8") != content
             )

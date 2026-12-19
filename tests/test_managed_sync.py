@@ -22,6 +22,26 @@ SPEC.loader.exec_module(agent_kit)
 
 
 class ManagedSyncTests(unittest.TestCase):
+    def test_project_codex_config_remains_unmanaged(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            config = root / ".codex/config.toml"
+            config.parent.mkdir()
+            original = b'[mcp_servers.local]\ncommand = "local"\n'
+            config.write_bytes(original)
+            data = {"profile": "laravel", "harnesses": ["codex"]}
+            for replace in (False, True):
+                agent_kit.sync_harness_adapters(root, data, replace_managed=replace)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertNotIn(".codex/config.toml", json.loads((root / agent_kit.HARNESS_RECORD).read_text()))
+            agent_kit.prune_obsolete_managed_adapters(root, dict(data, harnesses=[]))
+            self.assertEqual(config.read_bytes(), original)
+
+            config.unlink()
+            config.symlink_to("local.toml")
+            agent_kit.sync_harness_adapters(root, data)
+            self.assertTrue(config.is_symlink())
+
     def test_manifest_edit_after_merge_is_preserved(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

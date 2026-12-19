@@ -2,7 +2,7 @@
 
 Atualizado em 19/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P2.5.** Verificar fallback com revisão preservada.
+**Próxima entrega — P2.6.** Verificar duas worktrees com modelos reais e recuperação de reservas.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -42,7 +42,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 - [x] P2.2 — Em 18/12/2026, [teste de integração em consumidor temporário](../tests/test_reliability.py) com execução local isolada. Developer, Reviewer e QA receberam o mesmo recibo de PASS nas três cápsulas. Três consultas idênticas preservaram um único gate. Código, timeout configurado, ambiente e escopo alterados produziram novos recibos. Sem chamadas de modelo neste teste.
 - [x] P2.3 — Em 19/12/2026, [dois consumidores reais com falha induzida](execution-automation.md#p23-real-autocorrection). Um passou após uma correção, outro parou sem progresso. O limite de três correções e o bloqueio da quarta foram testados separadamente. 18 testes aprovados.
 - [x] P2.4 — Em 19/12/2026, [interrupção, evento de compactação e retomada Codex → OpenCode](execution-automation.md#p24-interruption-and-handoff) com revisão preservada. Processo encerrado e estado idêntico após reinício. Evento explícito, não hook nativo. Revisão independente e 39 testes aprovados.
-- [ ] P2.5 — Simular indisponibilidade controlada e comprovar retomada por modelo autorizado, sem repetir o modelo falho ou relaxar a revisão.
+- [x] P2.5 — Em 19/12/2026, [indisponibilidade simulada](../tests/test_execution_policy.py) com subprocesso HTTP 429. Só o revisor alternativo aprovado foi executado na retomada. PASS sem identidade bloqueado, identidade simulada válida liberou o parecer sem criar aceite. 74 testes aprovados.
 - [ ] P2.6 — Executar duas tarefas independentes em worktrees distintas com agentes reais. Validar conflito de integração, preservação de alterações locais e recuperação de reservas interrompidas.
 - [ ] P2.7 — Validar hooks de formatação e ciclo de vida nas versões suportadas do OpenCode. Demonstrar que uma ação determinística dispensa chamada de modelo.
 - [ ] P2.8 — Testar isolamento contra gravações fora do escopo, credenciais herdadas e acesso destrutivo a staging em ambiente descartável. Delimitar validações online e em dispositivo que ainda exigem adaptadores.

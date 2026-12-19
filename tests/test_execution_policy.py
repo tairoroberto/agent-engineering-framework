@@ -155,6 +155,39 @@ class ExecutionPolicyTests(unittest.TestCase):
         self.assertEqual(fallback['model'], result['launch']['model'])
         self.assertEqual(config, {path: path.read_bytes() for path in config})
 
+    def test_reviewer_outage_resumes_only_with_approved_independent_model(self):
+        plan = self.plan()
+        role = next(r for r in plan["roles"] if r["role"] == "reviewer")
+        first, second = role["model"], role["approvedFallbacks"][0]
+        report = json.dumps({"verdict":"PASS", "findings":[], "evidence":["answer.py:1"]})
+        reply = json.dumps({"type":"text", "part":{"text":report}})
+        binary = self.root / "opencode"
+        binary.write_text(f"""#!{sys.executable}
+import sys
+model = sys.argv[sys.argv.index('--model')+1]
+assert sys.argv[sys.argv.index('--agent')+1] == 'reviewer'
+if model == {first!r}:
+    sys.exit('HTTP 429')
+print({reply!r})
+""")
+        binary.chmod(0o700)
+        with patch.object(activity.shutil, "which", return_value=str(binary)), patch.object(
+                activity.opencode_compat, "installed_major", return_value=2):
+            result = activity.run_dispatch(self.root, plan["planId"], "reviewer")
+            self.assertEqual([first, second], [a["model"] for a in result["attempts"]])
+            self.assertEqual("UnverifiedReviewerModel", result["kind"])
+            self.assertEqual("BLOCKED", result["result"])
+            resumed = activity.run_dispatch(self.root, plan["planId"], "reviewer", dry_run=True)
+            self.assertEqual(second, resumed["launch"]["model"])
+            self.assertEqual("fresh-independent-read-only", resumed["capsule"]["reviewContract"]["mode"])
+            with patch.object(activity.opencode_observation, "observe_output",
+                              return_value=({"effectiveModel":second}, report)):
+                verified = activity.run_dispatch(self.root, plan["planId"], "reviewer")
+            self.assertEqual([second], [a["model"] for a in verified["attempts"]])
+            self.assertEqual("DONE", verified["result"])
+            self.assertEqual(second, verified["receipt"]["model"])
+            self.assertEqual({}, activity.usage_report(self.root)["acceptedDeliveries"])
+
     def test_ac4_exhausted_circuit_does_not_launch(self):
         plan = self.plan()
         role = next(value for value in plan['roles'] if value['role'] == 'developer')

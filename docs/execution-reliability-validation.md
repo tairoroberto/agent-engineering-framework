@@ -172,3 +172,21 @@ ignoram a trava.
 Separadamente, os 32 testes de sincronização passaram em Python 3.14 em
 consumidores temporários. A revisão registrou 48.278 tokens de entrada sem
 cache, 271.575 de entrada em cache e 4.134 de saída, total de 323.987.
+
+## P2.8 — Isolamento local
+
+Em 19/12/2026, os [testes de isolamento](../tests/test_reliability.py)
+rodaram em macOS com Python 3.14. Um serviço de loopback aceitou uma conexão
+de controle. Dentro do gate, o mesmo endereço gerou PermissionError. Uma
+porta fechada já não basta para aprovar esse teste. Um banco SQLite sintético
+fora do projeto permitiu consultar a linha de controle. A tentativa de apagar
+a linha falhou e a conferência externa encontrou o dado original. Nenhum
+ambiente de staging real foi acessado.
+
+O processo não herdou as variáveis DATABASE_URL, AWS_SECRET_ACCESS_KEY ou
+OPENAI_API_KEY simuladas. Também foram testadas a recusa de configuração
+remota e a proteção contra gravações dentro e fora do escopo. A permissão
+de leitura continua disponível. O isolamento não garante sigilo de arquivos
+que o usuário local consegue ler. Use um checkout sem segredos. Validações
+online, bancos remotos e dispositivos físicos precisam de adaptadores e
+ambientes próprios. Estes resultados cobrem apenas gates locais isolados.

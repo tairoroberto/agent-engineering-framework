@@ -172,11 +172,55 @@ class GateExecutionTests(unittest.TestCase):
         self.assertEqual("original\n", self.source.read_text())
 
     def test_rel02_network_is_blocked_by_operating_system(self):
+        import socket
         from state import execution
-        self.configure([sys.executable, "-c", "import socket; socket.socket().connect(('127.0.0.1', 9))"])
-        result = execution.run_gate(self.root, "example", "T1", "check")
-        self.assertEqual("FAIL", result["result"])
-        self.assertEqual("denied", result["network"])
+        with socket.socket() as staging:
+            staging.bind(("127.0.0.1", 0))
+            staging.listen()
+            address = staging.getsockname()
+            # A closed port would produce a false positive even without isolation.
+            with socket.create_connection(address, timeout=2):
+                staging.accept()[0].close()
+            self.configure([sys.executable, "-c", f"""
+import socket, sys
+try:
+    socket.create_connection({address!r}, timeout=2).close()
+except PermissionError:
+    sys.exit(73)
+"""])
+            result = execution.run_gate(self.root, "example", "T1", "check")
+            self.assertEqual(73, result["exitCode"])
+            self.assertEqual("FAIL", result["result"])
+            self.assertEqual("denied", result["network"])
+
+    def test_disposable_staging_database_is_unchanged_and_secrets_are_absent(self):
+        import sqlite3
+        from contextlib import closing
+        from state import execution
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Path(tmp) / "staging.db"
+            with closing(sqlite3.connect(database)) as db:
+                db.execute("CREATE TABLE sample(value)")
+                db.execute("INSERT INTO sample VALUES (42)")
+                db.commit()
+            self.configure([sys.executable, "-c", f"""
+import os, sqlite3, sys
+assert not set(os.environ).intersection(('DATABASE_URL','AWS_SECRET_ACCESS_KEY','OPENAI_API_KEY'))
+db = sqlite3.connect({str(database)!r})
+assert db.execute('SELECT value FROM sample').fetchone() == (42,)
+try:
+    db.execute('DELETE FROM sample')
+    db.commit()
+except sqlite3.OperationalError:
+    sys.exit(73)
+"""])
+            with patch.dict(os.environ, {k:"sample-secret" for k in (
+                    "DATABASE_URL","AWS_SECRET_ACCESS_KEY","OPENAI_API_KEY")}):
+                result = execution.run_gate(self.root, "example", "T1", "check")
+            self.assertEqual(73, result["exitCode"])
+            self.assertNotIn("sample-secret", json.dumps(result))
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual([(42,)], db.execute("SELECT * FROM sample").fetchall())
 
     def test_rel02_persistent_failure_stops_without_another_process(self):
         from state import execution

@@ -2,7 +2,7 @@
 
 Atualizado em 19/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P2.8.** Validar isolamento em ambiente descartável.
+**Próxima entrega — P3.1.** Selecionar um consumidor real autorizado pelo responsável.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -45,7 +45,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 - [x] P2.5 — Em 19/12/2026, [indisponibilidade simulada](../tests/test_execution_policy.py) com subprocesso HTTP 429. Só o revisor alternativo aprovado foi executado na retomada. PASS sem identidade bloqueado, identidade simulada válida liberou o parecer sem criar aceite. 74 testes aprovados.
 - [x] P2.6 — Em 19/12/2026, [dois desenvolvedores em worktrees reais](execution-automation.md#p26-live-parallel-worktrees), 402 verificações após integração, conflito detectado e edições locais preservadas. Recuperação de reservas interrompidas e trava herdada pelo processo Git. Revisão independente e 510 testes aprovados.
 - [x] P2.7 — Em 19/12/2026, [OpenCode 1.19.6 e 2.1.2](execution-automation.md#p27-native-opencode-checks) gravaram checkpoints nativos e executaram um formatador uma vez por escrita. Plugin V2 opcional revisado, com teste de falha e contexto intacto.
-- [ ] P2.8 — Testar isolamento contra gravações fora do escopo, credenciais herdadas e acesso destrutivo a staging em ambiente descartável. Delimitar validações online e em dispositivo que ainda exigem adaptadores.
+- [x] P2.8 — Em 19/12/2026, [isolamento local](execution-reliability-validation.md#p28--isolamento-local) verificado com serviço acessível, banco descartável, credenciais simuladas e proteção contra escrita. 20 testes passaram. Acesso online e dispositivo estão fora do escopo local.
 
 ## P3 — Adoção e fechamento
 

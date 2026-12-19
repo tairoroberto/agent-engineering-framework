@@ -2,7 +2,7 @@
 
 Atualizado em 19/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P3.3.** Fechar a revisão e validação integrada.
+**31 de 31 itens concluídos.** Validação local da versão 1.9.0 na main, sem nova tag de distribuição.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -49,9 +49,9 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 
 ## P3 — Adoção e fechamento
 
-- [x] P3.1 — Em 19/12/2026, consumidor Laravel autorizado em worktree isolada. Instalação Codex e OpenCode, atualização via sync, status local e doctor PASS. A primeira instalação substituiu a configuração Codex. Restauração byte a byte a partir da cópia e [regressão corrigida](../tests/test_managed_sync.py). Sync recusou divergência provocada no roteamento e --replace-managed recuperou apenas esse arquivo com backup. Segundo sync sem alterações. Sem execução externa de modelos.
+- [x] P3.1 — Em 19/12/2026, consumidor Laravel autorizado em worktree isolada. Instalação Codex e OpenCode, atualização via sync, status local e doctor PASS. Tarefa de baixo risco concluída na [conferência da configuração original](guia-de-uso.md#migração-de-consumidores-em-19122026). A primeira instalação substituiu a configuração Codex. Restauração byte a byte a partir da cópia e [regressão corrigida](../tests/test_managed_sync.py). Sync recusou divergência provocada no roteamento e --replace-managed recuperou apenas esse arquivo com backup. Segundo sync sem alterações. Sem execução externa de modelos.
 - [x] P3.2 — Em 19/12/2026, [migração](guia-de-uso.md#migração-de-consumidores-em-19122026), [histórico](../CHANGELOG.md) e limites consolidados com links para os ensaios. Adoção real permanece na P3.1.
-- [ ] P3.3 — Executar a suíte integrada final, obter revisão independente do conjunto e registrar versão, commit e resultado publicado. Em 19/12/2026, 512 testes aprovados na revisão 9686be4. Revisão local da rodada de produção desde d26315f, com correção de retomada confirmada. Falta fechar o conjunto após a P3.1. Não foi publicada uma nova versão de distribuição.
+- [x] P3.3 — 19/12/2026, versão 1.9.0, [correção publicada](https://github.com/tairoroberto/agent-engineering-framework/commit/757f04a) e exemplos locais anonimizados. validate_framework PASS e 513 testes em 125,046 s com Python 3.14. Revisão independente local do conjunto e do delta após 9686be4, sem regressão identificada. Ressalva sobre evidências da P3.1 incorporada no guia. Sem publicação de pacote ou tag.
 
 ## Referências
 

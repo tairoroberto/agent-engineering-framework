@@ -6,7 +6,7 @@ Evoluir nosso Agent Engineering Framework para aumentar a produtividade, autonom
 
 Repositório:
 
-` /Users/u020858/Desktop/workspace/agent-engineering-framework`
+`~/workspace/agent-engineering-framework`
 
 
 Atue como responsável técnico pela entrega, utilizando OpenAI para orquestração, decisões arquiteturais e revisão, e OpenCode como executor principal de código.
@@ -394,9 +394,9 @@ Após validar o framework, executar uma tarefa real, de baixo risco, em um proje
 
 Projetos candidatos:
 
-- /Users/u020858/Desktop/workspace/XPInc.App.Flutter
-- /Users/u020858/Desktop/workspace/backend/login/fp-auth-np-credential
-- /Users/u020858/Desktop/workspace/backend/login/fp-authentication-apims
+- ~/workspace/mobile-app
+- ~/workspace/backend/credentials
+- ~/workspace/backend/auth-api
 
 Não realizar alterações em produção nem publicar código sem autorização.
 

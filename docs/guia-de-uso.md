@@ -943,4 +943,8 @@ alterar manifesto, agentes, regras, política ou catálogo, invalida o contrato
    e confira recibos, decisões e pendências. Se houver conflito, preserve os
    arquivos locais e siga a [recuperação](execution-reliability.md#concurrent-sync-edits).
    Os [limites do isolamento](execution-reliability-validation.md#p28--isolamento-local)
-   continuam aplicáveis. A validação em um consumidor real está pendente.
+   continuam aplicáveis. Em 19/12/2026, em um consumidor Laravel real, a tarefa de
+   baixo risco foi conferir a configuração Codex original após instalar e
+   atualizar os adaptadores. A comparação byte a byte passou após a correção
+   757f04a. O ensaio de recuperação preservou a edição local em backup.
+   A execução de agentes externos não fez parte desse ensaio.

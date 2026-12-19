@@ -80,3 +80,25 @@ The provider replies in batch/fix tests are synthetic. Git worktrees and signal
 cleanup use real local processes. Native OpenCode V1 compaction invocation, V2
 hook delivery and authenticated multi-model correction/parallelism remain
 unvalidated. No consumer configuration was enabled or synced automatically.
+
+## P2.3 real autocorrection
+
+On 2026-12-19, two disposable Git consumers of 4c4e3dc used Codex
+gpt-5.6-luna with LOW/LOW, an approved Developer, an isolated test checkpoint
+and three permitted automatic fixes. The initial implementation omitted the
+upper limit of 100 by design. Both consumers used the same 301 integer cases.
+
+| Scenario | Developer calls | Fixes reserved | Measured gates | Outcome | Processed tokens |
+|---|---:|---:|---|---|---:|
+| Fix after first failure | 2 | 1 | FAIL, PASS | passed | 134,760 |
+| Keep the same failing source | 2 | 1 | FAIL | blocked | 197,726 |
+
+Both had token samples for both calls. Only the first appeared in
+`acceptedDeliveries`. The second recorded one `noProgressStops` event and
+escalated to a human before repeating an unchanged failed test. The CLI
+reported a generic checkpoint block. Canonical state identified the reason.
+This controlled exercise tests the recovery loop, not spontaneous error rates.
+
+The [reservation tests](../tests/test_execution_automation.py) separately
+verified persistence across reloads, three permitted fix reservations and a
+blocked fourth. The initial implementation precedes this fix budget.

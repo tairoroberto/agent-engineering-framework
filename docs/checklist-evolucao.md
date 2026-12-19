@@ -2,7 +2,7 @@
 
 Atualizado em 19/12/2026. A referência inicial é a [main em 65542f8](https://github.com/tairoroberto/agent-engineering-framework/commit/65542f8), com 496 testes aprovados em Python 3.14.
 
-**Próxima entrega — P2.3.** Verificar autocorreção e parada sem progresso.
+**Próxima entrega — P2.4.** Retomar após interrupção e troca de CLI.
 
 Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marcar apenas o resultado demonstrado. Registrar data, teste ou experimento, resultado e link para a evidência. Se houver regressão, reabrir o item. Usar um link para o teste ou relatório quando o hash do próprio commit ainda não existir. Distinguir validação local, simulação e execução real. O checklist não autoriza operações em projetos consumidores.
 
@@ -40,7 +40,7 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 
 - [x] P2.1 — Em 19/12/2026, seis cápsulas de Developer, Reviewer e QA em dois consumidores. Codex passou de 4.063 para 3.721 bytes e OpenCode de 4.117 para 3.724. Campos preenchidos idênticos, cabeçalho único e listas opcionais vazias omitidas. [Teste de preservação](../tests/test_opencode_compat.py), 113 testes aprovados. Bytes não equivalem a tokens faturados.
 - [x] P2.2 — Em 18/12/2026, [teste de integração em consumidor temporário](../tests/test_reliability.py) com execução local isolada. Developer, Reviewer e QA receberam o mesmo recibo de PASS nas três cápsulas. Três consultas idênticas preservaram um único gate. Código, timeout configurado, ambiente e escopo alterados produziram novos recibos. Sem chamadas de modelo neste teste.
-- [ ] P2.3 — Validar autocorreção real de uma falha e parada em falha persistente, respeitando o limite de três tentativas e a interrupção antecipada sem progresso.
+- [x] P2.3 — Em 19/12/2026, [dois consumidores reais com falha induzida](execution-automation.md#p23-real-autocorrection). Um passou após uma correção, outro parou sem progresso. O limite de três correções e o bloqueio da quarta foram testados separadamente. 18 testes aprovados.
 - [ ] P2.4 — Interromper e reiniciar a execução. Comprovar retomada após compactação e troca de CLI sem perder aceite, decisões ou trabalho pendente. Avaliar Headroom apenas se reduzir custo mensurável.
 - [ ] P2.5 — Simular indisponibilidade controlada e comprovar retomada por modelo autorizado, sem repetir o modelo falho ou relaxar a revisão.
 - [ ] P2.6 — Executar duas tarefas independentes em worktrees distintas com agentes reais. Validar conflito de integração, preservação de alterações locais e recuperação de reservas interrompidas.

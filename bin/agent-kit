@@ -605,11 +605,33 @@ def opencode_extra_candidates(
     return static_routing, roles
 
 
+def compact_models(data, catalog):
+    config = data.get("engineer", {})
+    if not isinstance(config, dict):
+        fail("invalid engineer configuration")
+    if "models" not in config:
+        return None
+    models = config["models"]
+    if (not isinstance(models, dict) or set(models) != {"engineer", "reviewer", "qa"}
+            or not all(isinstance(value, str) and re.fullmatch(r"[a-z0-9_-]+/[A-Za-z0-9_.:/-]+", value)
+                       for value in models.values()) or len(set(models.values())) != 3):
+        fail("engineer.models requires three distinct provider-qualified models")
+    if data["harnesses"][0] == "opencode" and data.get("orchestrator_model") != models["engineer"]:
+        fail("align orchestrator_model with engineer.models.engineer")
+    if catalog:
+        available = {m["id"] for m in adapter_extra_models("opencode", data, catalog)
+                     if m.get("available", True) and m["id"].startswith(m["provider"] + "/")}
+        if not set(models.values()) <= available:
+            fail("unavailable or disallowed engineer model")
+    return models
+
+
 def harness_templates(
     harness: str,
     *,
     profile: str = "generic",
     orchestrator_model: str | None = None,
+    compact: dict | None = None,
     extra_models: list[dict] | None = None,
     allowed_providers: list[str] | None = None,
 ) -> dict[str, str]:
@@ -671,7 +693,7 @@ def harness_templates(
                 entry for entry in roles
                 if entry[5] in allowed_providers or entry[0] in ("orchestrator", "planner")
             )
-        if extra_models:
+        if extra_models and not compact:
             # Keep a strict provider boundary even if a caller supplies a
             # broader catalog view than the project policy permits.
             extras = [
@@ -724,6 +746,30 @@ permission:
 {ENGINEER}
 OpenCode V2 has no LSP runtime. Use project analysis or compiler gates.
 """
+        if compact:
+            route = {"schemaVersion": 1, "mode": "engineer", "policy": ROUTING_POLICY_REFERENCE}
+            templates = {k: v for k, v in templates.items() if not k.startswith("agents/") or k == "agents/engineer.md"}
+            for role, family, kind in (("engineer", "modelClasses", "balanced-coding"),
+                                       ("reviewer", "reviewClasses", "independent-reviewer"),
+                                       ("qa", "qaClasses", "qa-adversarial")):
+                selected = compact[role]
+                provider = selected.split("/", 1)[0]
+                if allowed_providers is not None and provider not in allowed_providers:
+                    fail("disallowed compact provider")
+                if role == "engineer":
+                    templates["agents/engineer.md"] = templates["agents/engineer.md"].replace(
+                        model_line + "\npermission:", f'model: "{selected}"\npermission:')
+                else:
+                    adapter = opencode_agent(role, "subagent", selected, True, profile=profile, provider=provider)
+                    templates[f"agents/{role}.md"] = adapter.split("Start only from this fresh dispatch.")[0] + (
+                        f"Independent read-only {role}. Resume only your own session for this delivery. "
+                        "Never edit or delegate. Follow agents/engineer.md in managed assets. "
+                        "Check the requested evidence and return one consolidated verdict. "
+                        "QA must execute the approved focused command with verbose case output. "
+                        "Reviewers must not execute shell commands.\n")
+                route[family] = {kind: {"candidates": [dict(agent=role, model=selected, provider=provider)]}}
+            templates["routing.json"] = json.dumps(route, indent=2) + "\n"
+            return templates
         for relative in ("agents/orchestrator.md", "agents/planner.md"):
             templates[relative] = templates[relative].replace('model: "auto"\n', '')
         return templates
@@ -833,7 +879,13 @@ def adapter_template_options(harness: str, data: dict, catalog: dict | None) -> 
     strict_allowed = policy["allowed"] if policy.get("strict") else None
     if strict_allowed and policy.get("order"):
         strict_allowed = list(policy["order"])
+    options = {}
+    if harness == "opencode" and harness in data.get("harnesses", []):
+        models = compact_models(data, catalog)
+        if models:
+            options["compact"] = models
     return {
+        **options,
         "extra_models": adapter_extra_models(harness, data, catalog) or None,
         "allowed_providers": strict_allowed,
     }
@@ -850,7 +902,7 @@ def project_codex_config(root: Path, target: Path) -> bool:
     return not isinstance(record, dict) or ".codex/config.toml" not in record
 
 
-def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = False, extra_models: list[dict] | None = None, allowed_providers: list[str] | None = None) -> list[str]:
+def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = False, extra_models: list[dict] | None = None, compact: dict | None = None, allowed_providers: list[str] | None = None) -> list[str]:
     if data.get("harness", {}).get("managed_adapters", True) is False:
         return []
     record_path = root / HARNESS_RECORD
@@ -872,6 +924,7 @@ def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = Fal
         for relative, content in harness_templates(
             harness,
             profile=data["profile"],
+            compact=compact if harness == "opencode" else None,
             orchestrator_model=data.get("orchestrator_model") if harness == data["harnesses"][0] else None,
             extra_models=harness_extras,
             allowed_providers=allowed_providers,
@@ -911,7 +964,7 @@ def sync_harness_adapters(root: Path, data: dict, *, replace_managed: bool = Fal
     return changed
 
 
-def prune_obsolete_managed_adapters(root: Path, data: dict, extra_models: list[dict] | None = None, allowed_providers: list[str] | None = None) -> list[str]:
+def prune_obsolete_managed_adapters(root: Path, data: dict, extra_models: list[dict] | None = None, compact: dict | None = None, allowed_providers: list[str] | None = None) -> list[str]:
     """Remove only obsolete files named by the ownership ledger.
 
     Harness directories are never removed recursively, so project extensions in
@@ -928,6 +981,7 @@ def prune_obsolete_managed_adapters(root: Path, data: dict, extra_models: list[d
         for relative in harness_templates(
             harness,
             profile=data["profile"],
+            compact=compact if harness == "opencode" else None,
             orchestrator_model=data.get("orchestrator_model") if harness == data["harnesses"][0] else None,
             extra_models=[value for value in (extra_models or [])] if harness == "opencode" else None,
             allowed_providers=allowed_providers,
@@ -1830,7 +1884,14 @@ def configured_providers(root: Path, harness: str) -> list[str]:
     return sorted(providers)
 
 
-def managed_command(workflow: str, description: str, hook: str | None = None) -> str:
+def managed_command(workflow: str, description: str, hook: str | None = None, *, compact=False) -> str:
+    if compact:
+        intent = {"feature": ENGINEER, "continue": "Resume from state/engineer.py <id> status. " + ENGINEER,
+                  "review": "Read-only independent review. Do not edit, execute or delegate."}[workflow]
+        return "\n".join(("---", f"description: {json.dumps(description)}",
+                          "agent: reviewer" if workflow == "review" else "agent: engineer", "---",
+                          f"<!-- agent-framework-command:start workflow={workflow} -->", intent,
+                          "Request: $ARGUMENTS", f"Project hook: {hook}" if hook else "", COMMAND_MARKER_END, ""))
     lines = [
         "---",
         f"description: {json.dumps(description)}",
@@ -1909,7 +1970,7 @@ def sync_opencode_commands(root: Path, data: dict, backup: bool, *, force: bool 
     for workflow, description in WORKFLOWS.items():
         target = commands / f"{workflow}.md"
         target_relative = target.relative_to(root).as_posix()
-        expected = managed_command(workflow, description, project_workflow_hook(data, workflow))
+        expected = managed_command(workflow, description, project_workflow_hook(data, workflow), compact=bool(data.get("engineer", {}).get("models")))
         current = target.read_text(encoding="utf-8") if target.exists() else ""
         owned = COMMAND_MARKER_START in current and COMMAND_MARKER_END in current
         if target.exists() and not owned:
@@ -1925,6 +1986,8 @@ def sync_opencode_commands(root: Path, data: dict, backup: bool, *, force: bool 
     status_target = commands / "status.md"
     status_relative = status_target.relative_to(root).as_posix()
     status_expected = managed_status_command()
+    if data.get("engineer", {}).get("models"):
+        status_expected = status_expected.replace("agent: orchestrator", "agent: engineer")
     status_current = status_target.read_text(encoding="utf-8") if status_target.exists() else ""
     status_owned = COMMAND_MARKER_START in status_current and COMMAND_MARKER_END in status_current
     if status_target.exists() and not status_owned:
@@ -3741,7 +3804,7 @@ def command_diff(args: argparse.Namespace) -> None:
         for workflow in WORKFLOWS:
             target = root / ".opencode" / "commands" / f"{workflow}.md"
             current = target.read_text(encoding="utf-8") if target.is_file() else ""
-            expected = managed_command(workflow, WORKFLOWS[workflow], project_workflow_hook(data, workflow))
+            expected = managed_command(workflow, WORKFLOWS[workflow], project_workflow_hook(data, workflow), compact=bool(data.get("engineer", {}).get("models")))
             print(f"OPENCODE_COMMAND /{workflow}: {'unchanged' if current == expected else 'change'}")
     if data.get("harness", {}).get("managed_adapters", True):
         for harness in data["harnesses"]:

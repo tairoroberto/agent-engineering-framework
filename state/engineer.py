@@ -11,9 +11,9 @@ import sys
 import tempfile
 
 if __package__:
-    from . import acceptance
+    from . import acceptance, engineer_runtime
 else:
-    import acceptance
+    import acceptance, engineer_runtime
 
 LEVELS = ("low", "medium", "high", "critical")
 BUDGETS = (30000, 150000, 650000, 1000000)
@@ -216,7 +216,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("plan", "record", "status", "capture", "gate", "prepare"))
+    parser.add_argument("action", choices=("plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -270,7 +270,12 @@ def execute(args, path):
                     tail=run.stdout.decode(errors="replace")[-400:])
         if args.action == "record":
             record(state, json.load(sys.stdin), source)
-        if args.action in ("record", "gate"):
+        if args.action == "ingest":
+            record(state, engineer_runtime.receipt(state, json.load(sys.stdin), source, path.parent), source)
+        if args.action == "learn":
+            require(status(state, source)["passed"], "learn only from verified delivery")
+            engineer_runtime.learn(state, json.load(sys.stdin))
+        if args.action in ("record", "gate", "ingest", "learn"):
             with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
                 json.dump(state, stream)
             os.replace(stream.name, path)

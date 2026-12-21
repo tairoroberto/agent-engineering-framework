@@ -118,6 +118,9 @@ def validate_adapters(root: Path) -> list[str]:
                 if not re.search(rf"^name:\s*{re.escape(path.parent.name)}\s*$", front[1] if len(front) == 3 else "", re.M):
                     errors.append(f"OpenCode skill name must match directory: {path.relative_to(root)}")
     expected: dict[str, str] = {"engineer": "primary", "orchestrator": "primary", "planner": "subagent"}
+    compact = routes.get("mode") == "engineer"
+    if compact:
+        expected = {"engineer": "primary", "reviewer": "subagent", "qa": "subagent"}
     for family in ("modelClasses", "reviewClasses", "qaClasses"):
         entries = routes.get(family)
         if not isinstance(entries, dict):
@@ -133,7 +136,7 @@ def validate_adapters(root: Path) -> list[str]:
                 if not isinstance(agent, str) or not re.fullmatch(r"[a-z0-9-]+", agent):
                     errors.append("OpenCode route has invalid agent ID")
                 else:
-                    expected[agent] = "subagent"
+                    expected.setdefault(agent, "subagent")
     for agent, mode in expected.items():
         path = directory / "agents" / f"{agent}.md"
         try:

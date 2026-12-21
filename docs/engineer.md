@@ -82,3 +82,27 @@ line. Alternatively add `--filter <exact test name>` to the RED command
 and demonstrate a single expected failure. GREEN uses the unfiltered command.
 Require stage-specific evidence and resolve all project gates before review.
 Read status.next to resume. Legacy plan receipts remain supported.
+
+## Compact OpenCode and native evidence
+
+For a new workspace with an existing trusted model catalog, set
+`[engineer.models]` in the consumer manifest with keys engineer, reviewer,
+qa. Use distinct approved provider-qualified model IDs. Match the control
+model when OpenCode is primary. Sync validates availability and provider
+policy and emits three role adapters independent of catalog size.
+Use the default layout for legacy DispatchPlans. Sync preserves previously
+installed extra files. Do not switch an active legacy delivery mid-run.
+
+With OpenCode Desktop V2 standalone in this layout, run `ingest` with
+JSON on stdin. Supply stage and stream (one invocation JSONL). Tests also
+supply the RED/GREEN fields. For independent stages supply source and
+require the final reply to begin PASS or FAIL and repeat the source digest.
+Design and QA also repeat suite, supplied with suitePath. QA must run the
+same verbose command. The reader verifies the final native message, role,
+model and QA output locally and imports counter deltas. Preserve streams
+privately. An aborted session requires separate usage reconciliation.
+
+After approval use `learn` with scope (task/project/profile/framework), note
+and evidence (event digest). Candidates are deduplicated and remain local.
+Review before promoting to ai-memory. Never promote a project-specific
+exception to a general rule automatically.

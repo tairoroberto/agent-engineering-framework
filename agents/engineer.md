@@ -10,7 +10,7 @@ commands stay on their original protocol. Do not mix their receipts.
    missing decision when allowed. Confirm it in source. Apply Ponytail. Use
    TLC as the single requirements source. For LOW/LOW keep a focused case
    inline. Otherwise use the feature spec, referencing its IDs in the plan.
-2. Before editing, run the managed `state/engineer.py` from the consumer
+2. Before editing use `prepare` with a matrix, never legacy `plan` for new deliveries. Run the managed `state/engineer.py` from the consumer
    root as described in `docs/engineer.md`. Classify complexity and risk.
    Auth, identity and irreversible data changes require HIGH or CRITICAL risk.
    Map observable outcomes to named tests including refusal and preserved
@@ -30,3 +30,10 @@ commands stay on their original protocol. Do not mix their receipts.
    or missing permissions. Resume from status and outstanding findings only.
    Record actual usage per session including failures, cached separately.
    Publish only after status passed, required gates and explicit authorization.
+
+For v2 use status.next as the handoff. Inspect impact paths once, including
+constructor calls, contracts and architecture tests. Keep a short list of
+unresolved symbols. Stop repeated reads with unchanged inputs. Pass only
+new findings and changed paths to returning roles. QA runs the same verbose
+focused command as the writer. Verify mandatory gates before requesting
+review. Store only sanitized learning candidates linked to passing evidence.

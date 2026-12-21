@@ -101,3 +101,61 @@ class V2(unittest.TestCase):
         self.assertTrue(record(state,event,"b")["passed"])
         Path("red").unlink()
         self.assertFalse(status(state,"b")["passed"])
+
+    def test_compact(self):
+        import runpy
+        kit=runpy.run_path(str(ENGINE.parents[1]/"bin/agent-kit"))
+        models={name:"openai/"+name for name in ("engineer","reviewer","qa")}
+        templates=kit["harness_templates"]("opencode",compact=models,allowed_providers=["openai"],
+                                          extra_models=[dict(id="openai/extra",provider="openai")]*50)
+        self.assertEqual(sorted(k for k in templates if k.startswith("agents/")),
+                         ["agents/engineer.md","agents/qa.md","agents/reviewer.md"])
+        for role in ("qa","reviewer"):
+            self.assertIn("edit: deny",templates["agents/"+role+".md"])
+        self.assertIn("agent: engineer",kit["managed_command"]("feature","test",compact=True))
+        with self.assertRaises(SystemExit):
+            kit["compact_models"](dict(harnesses=["opencode"],engineer={"models":models},
+                                       orchestrator_model="openai/engineer"), {"harnesses":{}})
+
+    def test_local_learning(self):
+        from state.engineer_runtime import learn
+        state={"events":[{"digest":"abc"}]}
+        candidate=dict(note="Check constructors before dependency injection",scope="profile",evidence="abc")
+        learn(state,candidate)
+        learn(state,candidate)
+        self.assertEqual(state["candidates"],[candidate])
+        with self.assertRaises(ValueError):
+            learn(state,dict(candidate,evidence="wrong"))
+
+    def test_latest_qa_exit_required(self):
+        import sqlite3
+        from unittest.mock import patch
+        from state.engineer_runtime import receipt
+        Path("opencode").mkdir()
+        db=sqlite3.connect("opencode/opencode.db")
+        db.executescript("""
+        CREATE TABLE session_v2(id,directory,idle_outcome);
+        CREATE TABLE session_message(id,session_id,type,seq,data);
+        CREATE TABLE session_part(session_id,message_id,type,time_created,ordinal,data);
+        """)
+        db.execute("INSERT INTO session_v2 VALUES ('q',?,'succeeded')",(str(Path.cwd()),))
+        model={"model":{"providerID":"p","id":"m"},"agent":"qa","finish":"stop"}
+        db.execute("INSERT INTO session_message VALUES ('a','q','assistant',1,?)",(json.dumps(model),))
+        response=dict(text="PASS abc def",messageID="a")
+        db.execute("INSERT INTO session_part VALUES ('q','a','text',4,1,?)",(json.dumps(response),))
+        Path("stream").write_text(json.dumps(dict(sessionID="q",type="text",part=response,timestamp=1)))
+        Path("green").write_text(json.dumps(dict(command=["run"])))
+        state=dict(models={"qa":"p/m"},cases={"change":"test_x"},events=[dict(stage="tests",source="abc",evidence="green")])
+        data=dict(stage="qa",stream="stream",source="abc",suite="def",suitePath="suite")
+        with patch.dict(os.environ,{"XDG_DATA_HOME":str(Path.cwd())}):
+            for code in (0,1):
+                tool={"name":"shell","state":{"input":{"command":"run"},"status":"completed",
+                      "metadata":{"exit":code},"content":[{"text":"✓ test_x"}]}}
+                db.execute("INSERT INTO session_part VALUES ('q','a','tool',?,1,?)",(2+code,json.dumps(tool)))
+                db.commit()
+                if code:
+                    with self.assertRaisesRegex(ValueError,"last independent"):
+                        receipt(state,data,"abc",Path.cwd())
+                else:
+                    self.assertEqual(receipt(state,data,"abc",Path.cwd())["result"],"pass")
+        db.close()

@@ -99,7 +99,8 @@ def summary(state):
     by_role = {role: sum(e["tokens"] for e in events if e["role"] == role)
                for role in state["models"]}
     findings = [e.get("finding") for e in events if e.get("finding")]
-    return dict(byRole=by_role, findings=findings[-3:], attempts=len({e["source"] for e in events
+    return dict(repeatedReads=sum(e.get("repeatedReads", 0) for e in events),
+                byRole=by_role, findings=findings[-3:], attempts=len({e["source"] for e in events
                 if e["stage"] == "tests"}), impact=state["impact"])
 
 

@@ -83,6 +83,16 @@ class NativeUsageTests(unittest.TestCase):
                               info['observedReasoningTokens'], info['observedCacheReadTokens'],
                               info['observedCacheWriteTokens']), (101,12,9,44,3))
             self.assertNotIn(sid, json.dumps(info))
+            # V2.5 retains the last busy timestamp after a completed turn.
+            for busy, completed in [(1201, True), (1301, False), (1300, False)]:
+                with sqlite3.connect(db) as conn:
+                    conn.execute('UPDATE session_v2 SET time_busy=?', (busy,))
+                conn.close()
+                measured, _ = observe_output(output, root=root, database=db)
+                self.assertEqual("observedInputTokens" in measured, completed)
+            with sqlite3.connect(db) as conn:
+                conn.execute('UPDATE session_v2 SET time_busy=1201')
+            conn.close()
             for path, stream in [(root/'other', output), (root, output.replace('1234','9999')),
                                  (root, output+'\n'+output.replace(sid,sid+'b'))]:
                 info, _ = observe_output(stream, root=path, database=db)

@@ -68,3 +68,4 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P7.5–P7.6 — Retomada e geração de adaptadores para OpenCode, Codex e Copilot. Execução nativa dos três ambientes ainda não comparada.
 - [x] P8.1 — Congelar a bateria comum da DEV-199 antes do novo desenvolvimento. SHA256 do manifesto f63d64b70e23fa1931f18d15192087d2a2debfc16cf7b7ef1237135cfd7d1d69.
 - [ ] P8.2–P8.5 — Atualizar consumidores, repetir benchmark isolado, comparar qualidade, tokens, supervisão e simplicidade até o PR.
+- [x] P7.4a — OpenCode 2.5.1 mantém time_busy histórico. Reproduzido em sessão real, corrigido e coberto por teste com atividade anterior, simultânea e posterior a time_idle. Separar o total por sessão da soma de mensagens na comparação.

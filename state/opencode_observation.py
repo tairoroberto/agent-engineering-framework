@@ -131,7 +131,7 @@ def native_usage(root: Path, database: Path | None, session: str, started: int, 
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.25)) as conn:
             row = conn.execute(
                 "SELECT tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write "
-                "FROM session_v2 WHERE id=? AND directory=? AND time_busy IS NULL "
+                "FROM session_v2 WHERE id=? AND directory=? AND (time_busy IS NULL OR time_busy < time_idle) "
                 "AND ? BETWEEN time_created AND time_idle",
                 (session, str(root.resolve()), started)).fetchone()
             identity = {}

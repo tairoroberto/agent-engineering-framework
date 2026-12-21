@@ -107,6 +107,17 @@ def summary(state):
 def verify_red(name, reason, output, filtered):
     text = re.sub(r"\x1b\[[0-9;]*m", "", output)
     pattern = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
+    # Pest prints the assertion below the case list. Associate only an
+    # unambiguous single failure with its single diagnostic section.
+    failed = re.findall(r"^\s*[⨯✗]\s+(.+)$", text, re.M)
+    sections = re.split(r"^\s*FAILED\s+", text, flags=re.M)
+    if (len(failed) == 1 and re.search(pattern, failed[0]) and len(sections) == 2
+            and len(re.findall(r"^\s*Tests:", text, re.M)) == 1
+            and re.search(r"^\s*Tests:\s+1 failed\b", sections[1], re.M)
+            and reason in sections[1].split("Tests:", 1)[0]):
+        return
+    if failed and re.search(r"^\s*Tests:", text, re.M):
+        raise ValueError("ambiguous Pest RED")
     for line in text.splitlines():
         if (re.search(pattern, line) and re.search(r"⨯|✗|\bFAIL(?:ED)?\b|AssertionError", line)
                 and (reason in line or (filtered and reason in text and re.search(r"\b1 failed\b", text)))):

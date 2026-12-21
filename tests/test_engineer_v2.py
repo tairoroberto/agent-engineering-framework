@@ -159,3 +159,12 @@ class V2(unittest.TestCase):
                 else:
                     self.assertEqual(receipt(state,data,"abc",Path.cwd())["result"],"pass")
         db.close()
+
+    def test_pest_single_failure(self):
+        log = "FAIL Tests\\Feature\n ⨯ it student creates account\n FAILED Test\n Expected 201 got 401\n Tests: 1 failed (1 assertions)"
+        acceptance.verify_red("student creates account","Expected 201 got 401",log,False)
+        for altered in (log.replace("1 failed","2 failed"),log.replace(" FAILED"," ⨯ it another case\n FAILED"),
+                        log.replace("FAILED Test","FAILED Test\n Tests: 1 failed")):
+            for filtered in (False, True):
+                with self.assertRaises(ValueError):
+                    acceptance.verify_red("student creates account","Expected 201 got 401",altered,filtered)

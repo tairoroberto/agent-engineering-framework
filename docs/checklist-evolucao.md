@@ -76,3 +76,4 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P9–P12 — Matriz TLC proporcional, suíte independente congelada, impacto por símbolo e arquitetura, evidência de falha associada ao caso, gates ligados à revisão. [Testes](../tests/test_engineer_v2.py).
 - [x] P13–P16 — Três agentes no perfil compacto OpenCode, retomada por próxima ação, importação de recibos nativos e candidatos de aprendizado locais. [Protocolo](engineer.md).
 - [ ] P17 — Nova comparação isolada com as três implementações anteriores.
+- [x] P12a — Reconhecer diagnóstico Pest separado da linha do caso somente em falha individual inequívoca, com teste negativo para resultados ambíguos.

@@ -85,7 +85,7 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P0.2 — Casos exatos, parametrizações, execução vinculada da suíte independente e documentos de evidência isolados.
 - [x] P0.3 — Consumo por chamada, cache, etapa e releituras entre retomadas.
 - [x] P1 — Decisões de domínio, impacto semântico, memória verificada, cenários independentes e mutação dirigida.
-- [ ] P2 — Retomada compacta, revisão incremental, skills sob demanda e verificações determinísticas.
+- [x] P2 — Retomada compacta, revisão incremental, skills sob demanda e verificações determinísticas.
 - [ ] P3.1 — Relatórios de consumo, falhas, tempo, intervenções e comparação por porte.
 - [ ] P3.2 — Experimentos com e sem memória e Serena, tarefa inédita e controle por porte.
 - [ ] P3.3 — Novo ensaio de login no OpenCode Desktop até o PR e comparação final.

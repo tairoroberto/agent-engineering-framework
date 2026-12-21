@@ -108,6 +108,10 @@ def receipt(state, request, source, directory):
             event.update(suite=request["suite"],suitePath=request["suitePath"])
             if request["suite"] not in last["text"]:
                 raise ValueError("independent suite acknowledgment required")
+        if v3 and stage=="qa" and request.get("handoff"):
+            if request["handoff"] not in last["text"]:
+                raise ValueError("acknowledge the QA handoff")
+            event["handoff"] = request["handoff"]
         report = dict(event, findings=last["text"][:1500])
         content = json.dumps(report, sort_keys=True)
         path = directory / (hashlib.sha256(content.encode()).hexdigest() + ".json")

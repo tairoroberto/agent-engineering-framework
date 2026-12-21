@@ -140,3 +140,10 @@ For a directed mutation, capture the same focused command in an isolated
 mutated copy. Attach mutation (capture path), mutatedCase (ID) and mutationReason
 (failing diagnostic) to the tests event. This supplements the original RED.
 Freeze independentIds as distinct [class, name] pairs from the approved JUnit inventory before coding. The complete set must match.
+
+Use `handoff` after a long interruption or repair. Send the compact result,
+design obligations and bundle to a replacement independent QA session on
+the same approved model. Repeat the handoff digest in the final reply and
+supply handoff on ingest. Never rotate the writer. Compare changed paths to
+the last review. A new base requires full review. The path list is a hint,
+not approval. Verify the complete final diff including file modes and index.

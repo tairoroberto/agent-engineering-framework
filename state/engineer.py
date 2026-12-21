@@ -236,7 +236,9 @@ def record(state, event, source):
                 require(acceptance.suite_hash(field(event, "suitePath")) == event["suite"], "suite content changed")
                 if stage == "qa":
                     design = next(e for e in state["events"] if e["stage"] == "design" and e["result"] == "pass")
-                    require(session == design["session"], "resume independent QA session")
+                    if session != design["session"]:
+                        require(v3 and report.get("handoff")==acceptance.handoff(state,source)["digest"],
+                                "resume independent QA or acknowledge current handoff")
                     require(report.get("verified") == state["cases"], "QA mapping mismatch")
                     if v3 and event["result"] == "pass":
                         execution = report["execution"]
@@ -245,6 +247,8 @@ def record(state, event, source):
                         require(execution["command"] == expected and execution["exit"] == 0, "wrong QA execution")
                         acceptance.verify_exact(state["cases"],field(execution,"output"))
                         event["execution"] = execution
+    if v3 and stage=="reviewer":
+        event["snapshot"] = acceptance.snapshot()
     state["events"].append(dict(event, role=role, session=session, digest=digest))
     return status(state, source)
 
@@ -252,7 +256,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("start", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
+    parser.add_argument("action", choices=("start","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -308,6 +312,10 @@ def execute(args, path):
             note = field(json.load(sys.stdin), "note")
             require(len(note) <= 2000, "use a concise decision or evidence reference")
             state.setdefault("supplements", {})[last["digest"]] = note
+        if args.action == "handoff":
+            require(state.get("version")==3 and not any(k.startswith("stale:") for k in status(state,source)["pending"]), "need current v3 evidence")
+            print(json.dumps(acceptance.handoff(state,source)))
+            return
         if args.action == "bundle":
             require(not any(k.startswith("stale:") for k in status(state,source)["pending"]), "stale evidence")
             print(json.dumps(acceptance.bundle(state,source)))

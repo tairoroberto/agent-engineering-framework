@@ -214,3 +214,37 @@ def verify_failure_id(name, reason, output):
     if not re.search(r"^\s*(?:⨯|✗|FAIL|FAILED)\s+(?:it )?" + re.escape(name)
                      + r"(?:\s+" + re.escape(reason) + r"|\s+[\d.]+m?s)?[ \t]*$", text,re.M):
         raise ValueError("missing exact failed test ID")
+
+
+def snapshot():
+    def git(*args):
+        return subprocess.check_output(["git",*args]).decode()
+    names = set(git("diff","--name-only","-z","HEAD","--").split("\0"))
+    names.update(git("ls-files","-z","--others","--exclude-standard").split("\0"))
+    files = {}
+    for name in sorted(names):
+        if not name or name.startswith(".agent-managed/"):
+            continue
+        path = Path(name)
+        files[name] = [digest_file(path),path.stat().st_mode] if path.is_file() else None
+    return dict(head=git("rev-parse","HEAD").strip(),files=files,unstaged=bool(git("diff","--name-only","-z","--")))
+
+
+def handoff(state,source):
+    events = state["events"]
+    design = next((e for e in events if e["stage"]=="design" and e["result"]=="pass"),{})
+    review = next((e for e in reversed(events) if e["stage"]=="reviewer"),{})
+    current = snapshot()
+    previous = review.get("snapshot",{})
+    full = previous.get("head") != current["head"] or previous.get("unstaged",False) or current["unstaged"]
+    old = previous.get("files",{})
+    files = current["files"]
+    changed = sorted(k for k in old.keys() | files.keys()
+                     if full or k not in old or k not in files or files[k] != old[k])
+    info = dict(source=source, suite=design.get("suite"), design=design.get("digest"),
+                model=state["models"].get("qa"), cases=state["cases"],decisions=state["decisions"],
+                fullReview=full,changed=changed,previousReview=review.get("digest"),
+                findings=summary(state)["findings"],evidence=[e["digest"] for e in events
+                if e["source"]==source and e["stage"]!="usage"],supplements=state.get("supplements",{}))
+    info["digest"] = hashlib.sha256(json.dumps(info,sort_keys=True).encode()).hexdigest()
+    return info

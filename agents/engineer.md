@@ -49,3 +49,10 @@ through existing, new, partial and conflicting states where relevant. Include
 side effects and interruptions. QA challenges assumptions independently and
 freezes unseen cases before implementation. Use a disposable targeted mutation
 for uncertain critical invariants. Restore and verify exact inputs afterwards.
+
+Use status.next, bundle and handoff before loading prior history. Read skill
+details only for a relevant decision. Keep stable instructions first. Prefer
+warm sessions. After interruption use a digest-bound independent QA handoff
+if cheaper. Review changed paths and affected invariants after fixes, widening
+to full review on changed base, expanded scope or uncertainty. Get complete
+logs on demand. Leave output collection and counting to the CLI.

@@ -42,7 +42,7 @@ class V3(unittest.TestCase):
             def record(stage, result="pass", fail=False, **kwargs):
                 model = models["engineer" if stage=="tests" else "qa" if stage=="design" else stage]
                 event = dict(stage=stage,result=result,source=source,tokens=1,cached=0,model=model,
-                             session=model,verified=tests,findings="checked",**kwargs)
+                             session=kwargs.pop("session",model),verified=tests,findings="checked",**kwargs)
                 if stage in ("design","qa"):
                     event.update(suite=acceptance.suite_hash(suite),suitePath=str(suite))
                 if stage!="tests":
@@ -61,9 +61,18 @@ class V3(unittest.TestCase):
             self.assertEqual(json.loads(cli("gate","independent",*cmd))["next"],"qa")
             record("reviewer",fail=True)
             record("qa",fail=True)
-            record("qa",execution=json.loads(green.read_text()))
+            info = json.loads(cli("handoff"))
+            self.assertIn("app", info["changed"])
+            record("qa",execution=json.loads(green.read_text()),session="new",handoff="stale",fail=True)
+            record("qa",execution=json.loads(green.read_text()),session="new",handoff=info["digest"])
             record("reviewer","evidence_required")
             self.assertFalse(json.loads(cli("status",fail=True))["passed"])
+            run("git","add","app")
+            (root/"app").write_text("different")
+            run("git","add","app")
+            (root/"app").write_text("ok")
+            self.assertTrue(json.loads(cli("handoff"))["fullReview"])
+            run("git","reset","--","app")
             record("reviewer",fail=True)
             cli("supplement",data={"note":"See full independent log"})
             self.assertIn("full independent log",cli("bundle"))

@@ -104,3 +104,5 @@ Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache 
 - [x] C1 — Retomada do Engineer com passagem explícita de autoria e consumo acumulado.
 - [x] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
 - [ ] C3 — Validar em consumidor temporário, repetir login em branch e PR separados e medir até o PR.
+- [x] C3a — Transferir a autoria após interrupção, validar os 112 casos assinados e repetir QA. Na primeira tentativa foram 88/112. A revisão incremental identificou três arquivos alterados. Foram 483.712 tokens sem cache por mensagem até a segunda revisão, sem incluir a supervisão.
+- [ ] C3b — Garantir rollback quando a montagem do perfil falhar, provar com injeção de falha e repetir os controles independentes antes da publicação.

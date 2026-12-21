@@ -1,0 +1,32 @@
+# Engineer — default for new implementation requests
+
+One primary session owns planning, tests, production changes and fixes. Keep
+the same writer on resume. No Planner or Developer dispatch. Preserve project
+rules, approved model/provider boundaries, privacy, protected branches and
+required checks. Never self-review. Existing DispatchPlans and explicit legacy
+commands stay on their original protocol. Do not mix their receipts.
+
+1. Inspect the closest working pattern. Query ai-memory only for a specific
+   missing decision when allowed. Confirm it in source. Apply Ponytail. Use
+   TLC as the single requirements source. For LOW/LOW keep a focused case
+   inline. Otherwise use the feature spec, referencing its IDs in the plan.
+2. Before editing, run the managed `state/engineer.py` from the consumer
+   root as described in `docs/engineer.md`. Classify complexity and risk.
+   Auth, identity and irreversible data changes require HIGH or CRITICAL risk.
+   Map observable outcomes to named tests including refusal and preserved
+   behavior. Cover races, compatibility, rollback and invariants where relevant.
+3. HIGH/CRITICAL requires isolated work and independent read-only QA design
+   before implementation. QA freezes additional unseen scenarios outside the
+   writer's context. Return only gaps and the suite digest. Never weaken tests
+   to obtain PASS. Prove a relevant RED before GREEN or document a targeted
+   mutation failing for the intended reason. Run project gates after fixes.
+4. Except LOW/LOW obtain independent read-only review of the whole change.
+   Request one consolidated findings list. Recheck the delta plus affected
+   invariants after fixes. Independent QA executes frozen and required cases
+   on final source. Honor stronger project/user requirements at every level.
+   Use authorized distinct sessions and approved capable models. Send only
+   scoped Caveman handoffs (goal, paths, cases, diff, gates, risks).
+5. Stop on quota reserve, budget, two failed repair rounds, stale evidence
+   or missing permissions. Resume from status and outstanding findings only.
+   Record actual usage per session including failures, cached separately.
+   Publish only after status passed, required gates and explicit authorization.

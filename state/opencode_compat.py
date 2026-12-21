@@ -90,8 +90,8 @@ def validate_adapters(root: Path) -> list[str]:
         return ["OpenCode framework config/routing unreadable or invalid"]
     if not isinstance(routes, dict):
         return ["OpenCode routing must be an object"]
-    if config.get("default_agent") != "orchestrator":
-        errors.append("OpenCode default_agent must select orchestrator")
+    if config.get("default_agent") != "engineer":
+        errors.append("OpenCode default_agent must select engineer")
     skills = config.get("skills")
     if not isinstance(skills, dict) or not isinstance(skills.get("paths"), list):
         errors.append("OpenCode shared skills must use V1-compatible skills.paths")
@@ -117,7 +117,7 @@ def validate_adapters(root: Path) -> list[str]:
                     errors.append(f"OpenCode skill description missing: {path.relative_to(root)}")
                 if not re.search(rf"^name:\s*{re.escape(path.parent.name)}\s*$", front[1] if len(front) == 3 else "", re.M):
                     errors.append(f"OpenCode skill name must match directory: {path.relative_to(root)}")
-    expected: dict[str, str] = {"orchestrator": "primary", "planner": "subagent"}
+    expected: dict[str, str] = {"engineer": "primary", "orchestrator": "primary", "planner": "subagent"}
     for family in ("modelClasses", "reviewClasses", "qaClasses"):
         entries = routes.get(family)
         if not isinstance(entries, dict):
@@ -151,6 +151,6 @@ def validate_adapters(root: Path) -> list[str]:
             errors.append(f"OpenCode agent requires portable V1 permission mapping: {agent}")
         if "\n  external_directory: ask\n" not in front:
             errors.append(f"OpenCode agent external-directory policy missing: {agent}")
-        if agent != "orchestrator" and "\n  task: deny\n" not in front:
+        if agent not in ("engineer", "orchestrator") and "\n  task: deny\n" not in front:
             errors.append(f"OpenCode child delegation must be denied: {agent}")
     return errors

@@ -12,8 +12,11 @@ when planning, specifying, implementing, or reviewing a change. Start from the
 closest working pattern and choose the smallest complete change. Keep required
 tests, safeguards, and project rules; do not add a separate approval step.
 
-Use `skills/engineering-protocol/SKILL.md` for orchestration, delegation,
+For new implementation work use `.agent-managed/agent-engineering-framework/agents/engineer.md`
+in the primary session (OpenCode `/engineer`). Resume via `state/engineer.py <id> status`. Keep a single writer from plan through fixes. For
+existing DispatchPlans and explicit legacy workflows only,
+use `skills/engineering-protocol/SKILL.md` for orchestration, delegation,
 Caveman, review, verification, handoff, and ai-memory behavior.
-For portable continuation, use the configured state provider; the framework
+For legacy continuation, use the configured state provider; the framework
 default is `state/state.py` with project data at `.specs/features/<id>/state.json`.
 <!-- agent-framework:end -->

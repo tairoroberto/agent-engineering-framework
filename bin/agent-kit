@@ -132,6 +132,9 @@ TASK_REVIEW_POLICY = (
 )
 
 
+ENGINEER = "Plan, implement, test and repair in this primary session. Follow .agent-managed/agent-engineering-framework/agents/engineer.md. Delegate only independent review and QA."
+
+
 def opencode_agent(role: str, mode: str, model: str, read_only: bool = False, *, profile: str = "generic", provider: str, base_role: str | None = None) -> str:
     """Render one OpenCode role adapter with an explicit execution provider.
 
@@ -615,7 +618,7 @@ def harness_templates(
     if harness == "opencode":
         templates = {
             "plugins/framework-reliability.js": (FRAMEWORK / "adapters/opencode/reliability-plugin.js").read_text(encoding="utf-8"),
-            "opencode.json": json.dumps({"$schema": "https://opencode.ai/config.json", "default_agent": "orchestrator", "skills": {"paths": ["~/.agents/skills/tlc-spec-driven", "~/.agents/skills/caveman", ".agent-managed/agent-engineering-framework/skills"]}}, indent=2) + "\n",
+            "opencode.json": json.dumps({"$schema": "https://opencode.ai/config.json", "default_agent": "engineer", "skills": {"paths": ["~/.agents/skills/tlc-spec-driven", "~/.agents/skills/caveman", ".agent-managed/agent-engineering-framework/skills"]}}, indent=2) + "\n",
             "gates.md": "# OpenCode gates adapter\n\nCanonical commands and policy: project rules, selected profile, and `docs/engineering-gates.md` when present. Do not define project commands here.\n",
             "routing.json": json.dumps({"schemaVersion": 1, "modelClasses": {"cost-efficient-coding": {"candidates": [{"agent": "developer-low", "model": "opencode/mimo-v2.5-free", "provider": "opencode"}, {"agent": "developer", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "developer-low-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "balanced-coding": {"candidates": [{"agent": "developer", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "strong-coding": {"candidates": [{"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-high-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}, "strongest-appropriate": {"candidates": [{"agent": "developer-critical", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "developer-high", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "developer-critical-openai", "model": "openai/gpt-6-astra", "provider": "openai"}]}}, "reviewClasses": {"independent-reviewer": {"candidates": [{"agent": "reviewer", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "reviewer-openai", "model": "openai/gpt-5.6-terra", "provider": "openai"}]}, "specialist-review": {"candidates": [{"agent": "reviewer-specialist", "model": "opencode/muse-spark-1.3-contributor-free", "provider": "opencode"}, {"agent": "reviewer-specialist-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]}}, "qaClasses": {"qa-basic": {"candidates": [{"agent": "qa-basic", "model": "opencode/mimo-v2.5-free", "provider": "opencode"}, {"agent": "qa-basic-openai", "model": "openai/gpt-5.6-luna", "provider": "openai"}]}, "qa-targeted": {"candidates": [{"agent": "qa-targeted", "model": "opencode/big-pickle", "provider": "opencode"}, {"agent": "qa-targeted-openai", "model": "openai/gpt-5.5", "provider": "openai"}]}, "qa-adversarial": {"candidates": [{"agent": "qa-adversarial", "model": "opencode/nemotron-3-ultra-free", "provider": "opencode"}, {"agent": "qa-adversarial-openai", "model": "openai/gpt-5.6-sol", "provider": "openai"}]} }}, indent=2) + "\n",
         }
@@ -693,6 +696,34 @@ def harness_templates(
         }
         templates["routing.json"] = json.dumps(routing_map, indent=2) + "\n"
         templates.update({f"agents/{file_role}.md": opencode_agent(file_role, mode, model, readonly, profile=profile, provider=provider, base_role=base_role) for file_role, base_role, mode, model, readonly, provider in roles})
+        templates["commands/engineer.md"] = f"""---
+description: Start or resume a single-writer delivery
+agent: engineer
+---
+{ENGINEER}
+Intent or feature: `$ARGUMENTS`. Resume via state/engineer.py status.
+"""
+        model_line = f'model: "{selected_orchestrator}"' if selected_orchestrator != "auto" else ""
+        templates["agents/engineer.md"] = f"""---
+description: Primary planning and implementation
+mode: primary
+{model_line}
+permission:
+  external_directory: ask
+  edit: allow
+  task:
+    "*": deny
+    "reviewer*": allow
+    "qa*": allow
+  bash:
+    "*": ask
+    "git push*": deny
+    "git reset*": deny
+    "git clean*": deny
+---
+{ENGINEER}
+OpenCode V2 has no LSP runtime. Use project analysis or compiler gates.
+"""
         for relative in ("agents/orchestrator.md", "agents/planner.md"):
             templates[relative] = templates[relative].replace('model: "auto"\n', '')
         return templates
@@ -723,6 +754,11 @@ def harness_templates(
         }
         roles = (("orchestrator", orchestrator_model or "gpt-5.6-sol", "low", "workspace-write", "Shared task conductor.", "Own decomposition, dependencies, canonical state/evidence, review/verification, and final integration. Before dispatch, present the model-selection proposal and wait for approval. Delegate all production work; never edit production code."), ("planner", "gpt-5.6-sol", "medium", "workspace-write", "Shared specification planner.", "Write scoped planning artifacts only; never edit canonical state/validation evidence or production code."), ("developer_low", "gpt-5.6-luna", "low", "workspace-write", "Low-complexity task implementer.", "Implement one dispatched task and relevant tests. Run only impact-selected or explicitly required development gates before review; never edit .specs artifacts. Return compact closure evidence to the Orchestrator."), ("developer_medium", "gpt-5.5", "low", "workspace-write", "Medium-complexity task implementer.", "Implement one dispatched task and relevant tests. Run discovered development gates before review; never edit .specs artifacts. Return compact closure evidence to the Orchestrator."), ("developer_high", "gpt-5.6-sol", "medium", "workspace-write", "High-risk task implementer.", "Implement one dispatched task and relevant tests. Assess integrity, compatibility, concurrency, and rollback where relevant. Run project-required development gates and return compact closure evidence; never edit .specs artifacts."), ("reviewer", "gpt-5.6-terra", "medium", "read-only", "Independent read-only reviewer.", "Review independently; return one complete, evidence-bearing finding batch only. Never edit, self-approve, or write project artifacts."), ("qa", "gpt-5.6-luna", "low", "read-only", "Independent read-only QA.", "Execute approved non-mutating verification and evaluate acceptance/failure evidence independently. Never edit, format, refactor, or write project artifacts."))
         templates.update({f"agents/{role[0].replace('_', '-')}.toml": codex_agent(*role) for role in roles})
+        templates["agents/engineer.toml"] = f'''name = "engineer"
+description = "Primary planning and implementation"
+sandbox_mode = "workspace-write"
+developer_instructions = "{ENGINEER}"
+'''
         return templates
     if harness == "copilot":
         routes = portable_harness_routes("copilot", "auto")
@@ -734,6 +770,13 @@ def harness_templates(
             effort = role_effort(role)
             model = orchestrator_model if role == "orchestrator" and orchestrator_model else "auto"
             templates[f"agents/{role}.agent.md"] = copilot_agent(role, model, effort, read_only)
+        templates["agents/engineer.agent.md"] = f"""---
+name: engineer
+description: Primary planning and implementation
+tools: [read, search, edit, execute, agent]
+---
+{ENGINEER}
+"""
         for workflow, description in WORKFLOWS.items():
             templates[f"prompts/{workflow}.prompt.md"] = portable_workflow_prompt(workflow, description, "copilot")
         return templates

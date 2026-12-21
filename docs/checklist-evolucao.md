@@ -56,3 +56,15 @@ Em cada entrega, atualizar este arquivo no mesmo PR ou commit da mudança. Marca
 ## Referências
 
 [Plano original](Prompt-revisado-Agent-Engineering-Framework.md) · [Confiabilidade](execution-reliability.md) · [Automação e limites das simulações](execution-automation.md) · [Resultados históricos](execution-reliability-validation.md)
+
+## Nova rodada — Engineer 1.10.0
+
+Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](../tests/test_engineer.py) e [protocolo](engineer.md).
+
+- [x] P5.1–P5.6 — Um escritor planeja, implementa e corrige. TLC, consulta pontual de memória, Ponytail e comunicação curta no mesmo fluxo. Despacho anterior preservado.
+- [x] P6.1–P6.7 — Matriz proporcional, QA antecipado por risco, revisão consolidada com revalidação, captura RED/GREEN e invalidação de evidência por versão.
+- [x] P7.1–P7.3 — Orçamentos iniciais, limite por revisão reprovada e retomada pelo estado resumido.
+- [x] P7.4 — Importar deltas de sessões OpenCode V2 e Codex exec por recibo.
+- [x] P7.5–P7.6 — Retomada e geração de adaptadores para OpenCode, Codex e Copilot. Execução nativa dos três ambientes ainda não comparada.
+- [x] P8.1 — Congelar a bateria comum da DEV-199 antes do novo desenvolvimento. SHA256 do manifesto f63d64b70e23fa1931f18d15192087d2a2debfc16cf7b7ef1237135cfd7d1d69.
+- [ ] P8.2–P8.5 — Atualizar consumidores, repetir benchmark isolado, comparar qualidade, tokens, supervisão e simplicidade até o PR.

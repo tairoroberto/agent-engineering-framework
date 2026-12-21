@@ -1,0 +1,220 @@
+"""Single-writer delivery ledger. Run in the consumer Git root."""
+import argparse
+import hashlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+LEVELS = ("low", "medium", "high", "critical")
+BUDGETS = (30000, 150000, 650000, 1000000)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def fingerprint():
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    require(not git("rev-parse", "--show-prefix").strip(), "run at Git root")
+    digest = hashlib.sha256(git("rev-parse", "HEAD"))
+    digest.update(git("diff", "--cached", "--binary", "--no-ext-diff", "HEAD", "--"))
+    paths = git("ls-files", "-z", "--modified", "--others", "--exclude-standard")
+    digest.update(git("diff", "--binary", "--no-ext-diff", "HEAD", "--"))
+    for name in sorted(set(paths.split(b"\0")) - {b""}):
+        path = Path(os.fsdecode(name))
+        if path.parts[0] == ".agent-managed":
+            continue
+        require(not path.is_symlink(), f"unsupported changed symlink {path}")
+        if path.is_file():
+            digest.update(name + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def field(data, name):
+    value = data.get(name)
+    require(isinstance(value, str) and value.strip(), f"missing {name}")
+    return value.strip()
+
+
+def plan(data, source):
+    rank = max(LEVELS.index(field(data, name)) for name in ("complexity", "risk"))
+    cases = data.get("cases")
+    require(isinstance(cases, dict) and cases, "map case IDs to test names")
+    for key in cases:
+        require(key.strip(), "empty case")
+        field(cases, key)
+    if rank:
+        require({"negative", "regression"} <= cases.keys() and len(cases) >= 3, "missing scenarios")
+    qa = rank >= 2 or data.get("qa") is True
+    roles = ["engineer"]
+    if rank or qa or data.get("review") is True:
+        roles.append("reviewer")
+    if qa:
+        roles.append("qa")
+    models = {role: field(data["models"], role) for role in roles}
+    require(len(set(models.values())) == len(models), "independent models required")
+    budget = data.get("budget", BUDGETS[rank])
+    require(type(budget) is int and budget > 0, "invalid token budget")
+    return dict(base=source, cases=cases, models=models, budget=budget, events=[])
+
+
+def status(state, source):
+    events = state["events"]
+    total = sum(e["tokens"] for e in events)
+    current = {e["stage"]: e for e in events if e["source"] == source}
+    required = ["tests"] + [r for r in state["models"] if r != "engineer"]
+    pending = [r for r in required if current.get(r, {}).get("result") != "pass"]
+    if "qa" in required and not any(e["stage"] == "design" and e["result"] == "pass" for e in events):
+        pending.insert(0, "design")
+    failures = len({e["source"] for e in events if e["result"] == "fail" and e["stage"] in ("qa", "reviewer")})
+    stop = total >= state["budget"] or failures >= 3
+    return dict(source=source, pending=pending, tokens=total, cached=sum(e["cached"] for e in events),
+                budget=state["budget"], stop=stop, passed=not pending and not stop,
+                models=state["models"], cases=state["cases"])
+
+
+def meter(state, event):
+    if __package__:
+        from .activity import dispatch_tokens
+        from .opencode_observation import native_usage
+    else:
+        from activity import dispatch_tokens
+        from opencode_observation import native_usage
+    harness = field(event, "meter")
+    session = field(event, "session")
+    if harness == "opencode":
+        usage = native_usage(Path.cwd(), None, session, int(event["startedMs"]))
+        require(usage, "missing idle OpenCode counters")
+        incoming, outgoing, cached = dispatch_tokens(harness, "", usage)
+        outgoing += usage["observedReasoningTokens"]
+        cached += usage["observedCacheWriteTokens"]
+    elif harness == "codex":
+        incoming, outgoing, cached = dispatch_tokens(harness, Path(field(event, "jsonl")).read_text(), None)
+        require(incoming is not None, "missing Codex counters")
+    else:
+        raise ValueError("unsupported meter")
+    previous = [e for e in state["events"] if e["session"] == session]
+    event["tokens"] = incoming + outgoing - sum(e["tokens"] for e in previous)
+    event["cached"] = cached - sum(e["cached"] for e in previous)
+
+
+def record(state, event, source):
+    before = status(state, source)
+    stage = field(event, "stage")
+    require(stage in ("design", "tests", "reviewer", "qa", "usage"), "unknown stage")
+    role = {"design": "qa", "tests": "engineer", "usage": event.get("role")}.get(stage, stage)
+    require(field(event, "model") == state["models"].get(role), "wrong model")
+    session = field(event, "session")
+    if role == "engineer":
+        require(all(e["session"] == session for e in state["events"] if e["role"] == role), "writer changed")
+    require(all(e["role"] == role for e in state["events"] if e["session"] == session), "shared session")
+    if "meter" in event:
+        meter(state, event)
+    for key in ("tokens", "cached"):
+        require(type(event.get(key)) is int and event[key] >= 0, f"invalid {key}")
+    require(event.get("result") in ("pass", "fail"), "result required")
+    evidence = Path(field(event, "evidence"))
+    require(evidence.is_file() and evidence.stat().st_size > 0, "empty or missing receipt")
+    digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
+    require(all(e["digest"] != digest for e in state["events"]), "duplicate receipt")
+    require(event.get("source") == source, "stale receipt")
+    if stage != "usage":
+        require(not before["stop"], "budget or repair limit reached")
+        if event["result"] == "pass":
+            require(not any(e["source"] == source and e["stage"] in ("reviewer", "qa")
+                            and e["result"] == "fail" for e in state["events"]), "revision required")
+        if stage == "design":
+            require("design" in before["pending"] and state["base"] == source, "design must precede changes")
+            require(re.fullmatch("[a-f0-9]{64}", field(event, "suite")), "suite SHA256 required")
+        else:
+            require("design" not in before["pending"], "QA design required")
+        if stage in ("reviewer", "qa"):
+            require("tests" not in before["pending"], "tests required first")
+        if stage == "qa":
+            require(event.get("suite") == next(e["suite"] for e in state["events"]
+                    if e["stage"] == "design" and e["result"] == "pass"), "suite changed")
+        if stage in ("tests", "qa") and event["result"] == "pass":
+            require(event.get("verified") == state["cases"], "incomplete test mapping")
+            if stage == "tests":
+                red = json.loads(Path(field(event, "redOrMutation")).read_text())
+                require(red["exit"] != 0 and red["output"].strip() and red["command"], "missing RED")
+                green = json.loads(evidence.read_text())
+                require(green["source"] == source and green["exit"] == 0 and green["output"].strip()
+                        and green["command"] == red["command"], "invalid GREEN")
+                require(field(event, "failure") in red["output"] and event["failure"] not in green["output"],
+                        "expected failure not demonstrated")
+                output = re.sub(r"\x1b\[[0-9;]*m", "", green["output"])
+                passed = [line for line in output.splitlines()
+                          if re.search(r"^[\s]*[✓✔]|\b(?:PASSED|PASS|ok)\b", line)
+                          and not re.search(r"\b(?:skipped|pending|incomplete|failed)\b", line, re.I)]
+                require(all(any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", line)
+                                for line in passed) for name in state["cases"].values()),
+                        "missing PASS for case in verbose test output")
+                require(not re.search(r"Ran 0 tests|No tests (found|executed)|(?<!\d)0 passed\b", green["output"]), "empty suite")
+        if stage in ("reviewer", "qa", "design"):
+            report = json.loads(evidence.read_text())
+            keys = ["session", "model", "source", "result", "stage"]
+            if stage in ("design", "qa"):
+                keys.append("suite")
+            for key in keys:
+                require(field(report, key) == field(event, key), "independent receipt mismatch")
+            field(report, "findings")
+    state["events"].append(dict(event, role=role, session=session, digest=digest))
+    return status(state, source)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("feature")
+    parser.add_argument("action", choices=("plan", "record", "status", "capture"))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
+    folder = Path(".agent-managed/runtime/engineer")
+    require(folder.resolve() == Path.cwd() / folder, "unsafe runtime directory")
+    path = folder / (args.feature + ".json")
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / (args.feature + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        execute(args, path)
+
+
+def execute(args, path):
+    source = fingerprint()
+    if args.action == "capture":
+        require(args.command, "test command required")
+        run = subprocess.run(args.command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        require(source == fingerprint(), "test command changed source")
+        print(json.dumps(dict(command=args.command, source=source, exit=run.returncode,
+                              output=run.stdout.decode(errors="replace"))))
+        sys.exit(run.returncode)
+    if args.action == "plan":
+        state = plan(json.load(sys.stdin), source)
+        with path.open("x") as stream:
+            json.dump(state, stream)
+    else:
+        state = json.loads(path.read_text())
+        if args.action == "record":
+            record(state, json.load(sys.stdin), source)
+            with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+                json.dump(state, stream)
+            os.replace(stream.name, path)
+    result = status(state, source)
+    print(json.dumps(result))
+    if args.action == "status" and not result["passed"]:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

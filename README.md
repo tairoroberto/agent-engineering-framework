@@ -2,6 +2,8 @@
 
 Local-first, language-neutral engineering behavior for AI agents. It keeps one versioned framework, thin harness adapters, technology profiles, and local project rules separate.
 
+New implementation requests use [Engineer](docs/engineer.md) in the primary session. OpenCode users can type `/engineer`. Explicit legacy dispatch commands remain available.
+
 [Checklist de evolução e próximas entregas](docs/checklist-evolucao.md)
 
 ## Layers and authority

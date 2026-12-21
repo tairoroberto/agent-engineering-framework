@@ -88,10 +88,13 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P2 — Retomada compacta, revisão incremental, skills sob demanda e verificações determinísticas.
 - [x] P3.1 — Relatórios de consumo, falhas, tempo, intervenções e comparação por porte.
 - [x] P3.2 — [Experimento sintético pareado por porte](engineer3-pares.md) em tarefa inédita, com e sem resumo de memória e Serena.
-- [ ] P3.3 — Novo ensaio de login no OpenCode Desktop até o PR e comparação final.
+- [x] P3.3 — Ensaio isolado de login no OpenCode Desktop até o PR e comparação final.
 
-### Medições parciais da P3
+### Medições da P3
 
 - [x] Comparar busca textual com referências do Serena e recuperação de contexto no ai-memory em três consultas novas. Na revisão 19456b0, suite_hash, verify_cases e dispatch_tokens retornaram os mesmos três arquivos por símbolo nos dois métodos de busca. A busca textual produziu 2.435 caracteres, o Serena 7.785 com contexto adicional e a memória 9.564 no total de três consultas, limitadas a três registros cada. Medição de tamanho das respostas, sem inferência de custo por entrega. Começar com busca simples e expandir quando houver dúvidas.
-- [x] Congelar os 112 IDs independentes antes da implementação. Base com 61 aprovações. Primeira tentativa com 93 aprovações em ambas as variantes (83,0%). Os sete testes do autor passaram com 101 asserções. As 19 falhas externas seguem abertas.
-- [ ] Revalidar correções, executar QA independente e revisão, medir até a publicação. Resultados por porte no ensaio sintético acima.
+- [x] Congelar os 112 IDs independentes antes da implementação. Base com 61 aprovações. Primeira tentativa com 93 aprovações em ambas as variantes (83,0%). Os sete testes do autor passaram com 101 asserções. As 19 falhas da variante assinada foram corrigidas.
+- [x] Revalidar correções. A revisão independente detectou mais dois casos após a bateria externa passar. Ambos foram corrigidos e revalidados. Resultado final de 112/112 com respostas assinadas e 105/112 com as simulações originais. A suíte local passou com 5.837 testes e 39 ignorados.
+- [x] Medir até o PR em rascunho. Foram 529.133 tokens sem cache nas 88 mensagens do OpenCode (+20,0% sobre a versão 2) e 7.553.580 em cache (−31,4%). Supervisão separada de 153.012, incluindo a pausa, retomada e outros trabalhos da comparação. A chamada inicial do autor após a pausa teve 125.627 tokens de entrada sem cache.
+
+Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache no OpenCode. Investigar retomada do autor após perda de cache e revisão completa causada por arquivos locais fora do índice. Manter as verificações independentes.

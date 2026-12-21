@@ -70,3 +70,9 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P8.2–P8.5 — Experimento isolado até PR draft em 21/12/2026. Três sessões, 404.602 tokens sem cache por mensagem contra 2.606.960 antes. Supervisão parcial separada de 85.113. Foram 5.922 testes aprovados e 39 ignorados. Bateria externa original 105 de 112, variante assinada 112 de 112. Modelos e contexto diferentes limitam inferência causal.
 - [ ] Consumidores — Dois projetos sincronizados com doctor e segunda sincronização sem alterações. Terceiro aguarda escolha do harness principal por conflito local.
 - [x] P7.4a — OpenCode 2.5.1 mantém time_busy histórico. Reproduzido em sessão real, corrigido e coberto por teste com atividade anterior, simultânea e posterior a time_idle. Separar o total por sessão da soma de mensagens na comparação.
+
+## Engineer 2 — 21/12/2026
+
+- [x] P9–P12 — Matriz TLC proporcional, suíte independente congelada, impacto por símbolo e arquitetura, evidência de falha associada ao caso, gates ligados à revisão. [Testes](../tests/test_engineer_v2.py).
+- [ ] P13–P16 — Adaptadores, economia, automação e aprendizado seletivo.
+- [ ] P17 — Nova comparação isolada com as três implementações anteriores.

@@ -10,6 +10,11 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from . import acceptance
+else:
+    import acceptance
+
 LEVELS = ("low", "medium", "high", "critical")
 BUDGETS = (30000, 150000, 650000, 1000000)
 
@@ -46,7 +51,8 @@ def field(data, name):
 
 def plan(data, source):
     rank = max(LEVELS.index(field(data, name)) for name in ("complexity", "risk"))
-    cases = data.get("cases")
+    extra = acceptance.prepare(data, rank) if "matrix" in data else {}
+    cases = extra.get("cases", data.get("cases"))
     require(isinstance(cases, dict) and cases, "map case IDs to test names")
     for key in cases:
         require(key.strip(), "empty case")
@@ -63,7 +69,9 @@ def plan(data, source):
     require(len(set(models.values())) == len(models), "independent models required")
     budget = data.get("budget", BUDGETS[rank])
     require(type(budget) is int and budget > 0, "invalid token budget")
-    return dict(base=source, cases=cases, models=models, budget=budget, events=[])
+    state = dict(base=source, cases=cases, models=models, budget=budget, events=[])
+    state.update(extra)
+    return state
 
 
 def status(state, source):
@@ -74,11 +82,32 @@ def status(state, source):
     pending = [r for r in required if current.get(r, {}).get("result") != "pass"]
     if "qa" in required and not any(e["stage"] == "design" and e["result"] == "pass" for e in events):
         pending.insert(0, "design")
+    extra = {}
+    if state.get("version") == 2:
+        for e in events:
+            if e["result"] != "pass" or (e["source"] != source and e["stage"] != "design"):
+                continue
+            try:
+                valid = acceptance.digest_file(e["evidence"]) == e["digest"]
+                if "redDigest" in e:
+                    valid &= acceptance.digest_file(e["redOrMutation"]) == e["redDigest"]
+                if e["stage"] in ("design", "qa"):
+                    valid &= acceptance.suite_hash(e["suitePath"]) == e["suite"]
+            except (OSError, ValueError):
+                valid = False
+            if not valid:
+                pending.insert(0, "stale:" + e["stage"])
+        missing = [key for key in state["gates"] if state["checks"].get(key) != source]
+        pending = ([s for s in pending if s not in ("reviewer", "qa")] +
+                   ["gate:" + key for key in missing] +
+                   [s for s in pending if s in ("reviewer", "qa")])
+        extra = acceptance.summary(state)
     failures = len({e["source"] for e in events if e["result"] == "fail" and e["stage"] in ("qa", "reviewer")})
     stop = total >= state["budget"] or failures >= 3
     return dict(source=source, pending=pending, tokens=total, cached=sum(e["cached"] for e in events),
                 budget=state["budget"], stop=stop, passed=not pending and not stop,
-                models=state["models"], cases=state["cases"])
+                models=state["models"], cases=state["cases"],
+                next=acceptance.next_step(pending, stop), **extra)
 
 
 def meter(state, event):
@@ -127,6 +156,7 @@ def record(state, event, source):
     require(all(e["digest"] != digest for e in state["events"]), "duplicate receipt")
     require(event.get("source") == source, "stale receipt")
     if stage != "usage":
+        require(not any(s.startswith("stale:") for s in before["pending"]), "restore evidence first")
         require(not before["stop"], "budget or repair limit reached")
         if event["result"] == "pass":
             require(not any(e["source"] == source and e["stage"] in ("reviewer", "qa")
@@ -138,6 +168,7 @@ def record(state, event, source):
             require("design" not in before["pending"], "QA design required")
         if stage in ("reviewer", "qa"):
             require("tests" not in before["pending"], "tests required first")
+            require(not any(s.startswith("gate:") for s in before["pending"]), "project gates required first")
         if stage == "qa":
             require(event.get("suite") == next(e["suite"] for e in state["events"]
                     if e["stage"] == "design" and e["result"] == "pass"), "suite changed")
@@ -148,17 +179,20 @@ def record(state, event, source):
                 require(red["exit"] != 0 and red["output"].strip() and red["command"], "missing RED")
                 green = json.loads(evidence.read_text())
                 require(green["source"] == source and green["exit"] == 0 and green["output"].strip()
-                        and green["command"] == red["command"], "invalid GREEN")
+                        and (green["command"] == red["command"] or (state.get("version") == 2 and
+                             red["command"] == green["command"] + ["--filter", state["cases"][field(event, "failedCase")]])),
+                        "invalid GREEN")
                 require(field(event, "failure") in red["output"] and event["failure"] not in green["output"],
                         "expected failure not demonstrated")
-                output = re.sub(r"\x1b\[[0-9;]*m", "", green["output"])
-                passed = [line for line in output.splitlines()
-                          if re.search(r"^[\s]*[✓✔]|\b(?:PASSED|PASS|ok)\b", line)
-                          and not re.search(r"\b(?:skipped|pending|incomplete|failed)\b", line, re.I)]
-                require(all(any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", line)
-                                for line in passed) for name in state["cases"].values()),
-                        "missing PASS for case in verbose test output")
-                require(not re.search(r"Ran 0 tests|No tests (found|executed)|(?<!\d)0 passed\b", green["output"]), "empty suite")
+                acceptance.verify_cases(state["cases"], green["output"])
+                if state.get("version") == 2:
+                    require(red.get("source") and red["source"] != source, "RED must precede fix")
+                    failed = state["cases"][field(event, "failedCase")]
+                    acceptance.verify_red(failed, event["failure"], red["output"],
+                                          red["command"] != green["command"])
+                    require(not re.search(r"ModuleNotFoundError|command not found|connection refused", red["output"], re.I),
+                            "invalid environment RED")
+                    event["redDigest"] = acceptance.digest_file(event["redOrMutation"])
         if stage in ("reviewer", "qa", "design"):
             report = json.loads(evidence.read_text())
             keys = ["session", "model", "source", "result", "stage"]
@@ -166,7 +200,15 @@ def record(state, event, source):
                 keys.append("suite")
             for key in keys:
                 require(field(report, key) == field(event, key), "independent receipt mismatch")
-            field(report, "findings")
+            finding = field(report, "findings")
+            if event["result"] == "fail":
+                event["finding"] = finding[:700]
+            if state.get("version") == 2 and stage in ("design", "qa"):
+                require(acceptance.suite_hash(field(event, "suitePath")) == event["suite"], "suite content changed")
+                if stage == "qa":
+                    design = next(e for e in state["events"] if e["stage"] == "design" and e["result"] == "pass")
+                    require(session == design["session"], "resume independent QA session")
+                    require(report.get("verified") == state["cases"], "QA mapping mismatch")
     state["events"].append(dict(event, role=role, session=session, digest=digest))
     return status(state, source)
 
@@ -174,7 +216,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("plan", "record", "status", "capture"))
+    parser.add_argument("action", choices=("plan", "record", "status", "capture", "gate", "prepare"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -190,20 +232,45 @@ def main():
 def execute(args, path):
     source = fingerprint()
     if args.action == "capture":
+        if path.is_file():
+            before = status(json.loads(path.read_text()), source)
+            require(not before["stop"] and "design" not in before["pending"]
+                    and not any(s.startswith("stale:") for s in before["pending"]), "blocked")
         require(args.command, "test command required")
         run = subprocess.run(args.command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         require(source == fingerprint(), "test command changed source")
         print(json.dumps(dict(command=args.command, source=source, exit=run.returncode,
                               output=run.stdout.decode(errors="replace"))))
         sys.exit(run.returncode)
-    if args.action == "plan":
-        state = plan(json.load(sys.stdin), source)
+    if args.action in ("plan", "prepare"):
+        data = json.load(sys.stdin)
+        if args.action == "prepare":
+            require("matrix" in data, "TLC acceptance matrix required")
+        state = plan(data, source)
         with path.open("x") as stream:
             json.dump(state, stream)
     else:
         state = json.loads(path.read_text())
+        if args.action == "gate":
+            require(args.command and args.command[0] in state["gates"], "unknown gate")
+            name, *command = args.command
+            require(command == state["gates"][name], "gate command mismatch")
+            before = status(state, source)
+            require(not before["stop"] and "design" not in before["pending"]
+                    and not any(s.startswith("stale:") for s in before["pending"]), "blocked")
+            if state["checks"].get(name) != source:
+                run = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                require(source == fingerprint(), "gate changed source")
+                if run.returncode:
+                    print(run.stdout.decode(errors="replace")[-1800:], file=sys.stderr)
+                    sys.exit(run.returncode)
+                state["checks"][name] = source
+                state.setdefault("gateResults", {})[name] = dict(
+                    sha256=hashlib.sha256(run.stdout).hexdigest(),
+                    tail=run.stdout.decode(errors="replace")[-400:])
         if args.action == "record":
             record(state, json.load(sys.stdin), source)
+        if args.action in ("record", "gate"):
             with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
                 json.dump(state, stream)
             os.replace(stream.name, path)

@@ -50,9 +50,12 @@ side effects and interruptions. QA challenges assumptions independently and
 freezes unseen cases before implementation. Use a disposable targeted mutation
 for uncertain critical invariants. Restore and verify exact inputs afterwards.
 
-Use status.next, bundle and handoff before loading prior history. Read skill
-details only for a relevant decision. Keep stable instructions first. Prefer
-warm sessions. After interruption use a digest-bound independent QA handoff
-if cheaper. Review changed paths and affected invariants after fixes, widening
-to full review on changed base, expanded scope or uncertainty. Get complete
-logs on demand. Leave output collection and counting to the CLI.
+Use status.next and brief ROLE (design, engineer, qa or reviewer) before
+loading any history. Give design only the goal and its brief. QA gets its
+brief, the command and necessary evidence. Keep full prior answers, raw logs
+and inventory on disk. Ask for failing IDs and a concise verdict. Keep a warm
+QA session or acknowledge the brief's handoff digest on replacement.
+Review the full proposed diff first. On return use brief reviewer and the
+verified delta when fullReview is false. Expand to full review for uncertain
+coverage or scope changes. Fetch details from bundle on demand. Never infer
+approval from a summary or rely on a delta for a different source.

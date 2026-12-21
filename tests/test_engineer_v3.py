@@ -91,7 +91,12 @@ class V3(unittest.TestCase):
             info = json.loads(cli("handoff"))
             self.assertIn("app", info["changed"])
             record("qa",execution=json.loads(green.read_text()),session="new",handoff="stale",fail=True)
-            record("qa",execution=json.loads(green.read_text()),session="new",handoff=info["digest"])
+            qa = json.loads(cli("brief","qa"))
+            self.assertEqual(qa["handoff"],info["digest"])
+            self.assertNotIn("changed",qa)
+            self.assertNotIn("independentIds",qa)
+            self.assertEqual(qa["command"],["run"])
+            record("qa",execution=json.loads(green.read_text()),session="new",handoff=qa["handoff"])
             record("reviewer","evidence_required")
             self.assertFalse(json.loads(cli("status",fail=True))["passed"])
             run("git","add","app")
@@ -147,3 +152,35 @@ class V3(unittest.TestCase):
         self.assertEqual((row["ms"],row["uncached"],row["messages"],row["firstCold"]),(70,111,106,100))
         del state["events"][0]["calls"][0]["reasoning"]
         self.assertIsNone(engineer_runtime.metrics(state)[0]["messages"])
+
+    def test_stable_local_change_and_index_drift(self):
+        import subprocess, os
+        with tempfile.TemporaryDirectory() as d:
+            old = Path.cwd()
+            self.addCleanup(os.chdir,old)
+            os.chdir(d)
+            def git(*args):
+                subprocess.run(["git",*args],capture_output=True,check=True)
+            git("init")
+            Path("rules").write_text("base")
+            git("add","rules")
+            git("-c","user.name=A","-c","user.email=t@example.org","commit","-m","base")
+            Path("rules").write_text("local")
+            Path("app").write_text("first")
+            git("add","app")
+            state=dict(events=[dict(stage="reviewer",snapshot=acceptance.snapshot(),source="old",
+                                    digest="review",role="reviewer",tokens=1)],models={"qa":"q","reviewer":"r"},
+                       cases={},decisions={},impact={})
+            git("restore","--staged","app")
+            self.assertEqual(acceptance.handoff(state,"unstaged")["changed"],["app"])
+            Path("app").write_text("second")
+            git("add","app")
+            info=acceptance.handoff(state,"new")
+            self.assertFalse(info["fullReview"])
+            self.assertEqual(info["changed"],["app"])
+            Path("rules").write_text("other")
+            self.assertTrue(acceptance.handoff(state,"next")["fullReview"])
+            git("add","rules")
+            Path("rules").write_text("local")
+            self.assertTrue(acceptance.handoff(state,"next")["fullReview"])
+            os.chdir(old)

@@ -102,5 +102,5 @@ Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache 
 ## Engineer 3.1 — gestão de contexto
 
 - [x] C1 — Retomada do Engineer com passagem explícita de autoria e consumo acumulado.
-- [ ] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
+- [x] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
 - [ ] C3 — Validar em consumidor temporário, repetir login em branch e PR separados e medir até o PR.

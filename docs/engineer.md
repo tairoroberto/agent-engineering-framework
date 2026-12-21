@@ -147,7 +147,7 @@ Use `handoff` after a long interruption or repair. Send the compact result,
 design obligations and bundle to a replacement independent QA session on
 the same approved model. Repeat the handoff digest in the final reply and
 supply handoff on ingest. Use an explicit transfer for a cold writer. Compare changed paths to
-the last review. A new base requires full review. The path list is a hint,
+the last review. A new base or changed unstaged diff requires full review. The path list is a hint,
 not approval. Verify the complete final diff including file modes and index.
 
 Export `report md` or `report csv` outside the checkout. Compare within size
@@ -170,3 +170,13 @@ changes receipt ownership, not OS permissions. Confirm the old process has
 stopped. The previous session cannot submit more work. This does not reset
 usage, change the budget or waive tests. Reread only affected symbols and
 the current diff. Never transfer to evade a blocked delivery.
+
+Use `brief design` for preflight challenges and `brief qa` after gates.
+The QA view contains exact expected cases and the focused command, without
+reviewer conclusions, file inventories or verbose logs. Use the handoff field
+for native QA acknowledgment. `brief reviewer` lists paths since the previous
+review, its receipt digest and a fullReview flag. Keep the approved baseline
+and full patch available alongside the delta. An unchanged local edit alone
+does not invalidate incremental review. A changed unstaged diff, changed HEAD
+or older snapshot without a local digest requires full review. Gate checks
+remain bound to the entire source. These views do not authorize any commands.

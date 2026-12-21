@@ -314,7 +314,10 @@ def execute(args, path):
             require(state.get("version")==3 and not before["stop"] and
                     not any(k.startswith("stale:") for k in before["pending"]), "need current v3 evidence")
             if args.action == "brief":
-                require(len(args.command)==1 and args.command[0]=="engineer", "expected engineer")
+                roles = set(state["models"])
+                if "qa" in roles:
+                    roles.add("design")
+                require(len(args.command)==1 and args.command[0] in roles, "expected a planned role")
                 print(json.dumps(acceptance.brief(state,source,args.command[0])))
                 return
             require(not before["passed"], "already approved")

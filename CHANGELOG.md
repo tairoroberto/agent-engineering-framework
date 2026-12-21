@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.13.0 — Engineer 3.1
+
+- Add role-specific briefs, explicit cold writer transfers with cumulative metering and incremental review across unchanged local edits.
+
 ## 1.12.0 — Engineer 3
 
 - Add strict independent verification, compact resumptions, per-call usage and reports. Existing ledgers retain their protocol.

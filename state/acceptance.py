@@ -219,15 +219,24 @@ def verify_failure_id(name, reason, output):
 def snapshot():
     def git(*args):
         return subprocess.check_output(["git",*args]).decode()
-    names = set(git("diff","--name-only","-z","HEAD","--").split("\0"))
+    names = set(git("diff","--no-renames","--name-only","-z","HEAD","--").split("\0"))
+    index = {}
+    for row in git("ls-files","--stage","-z").split("\0"):
+        if row:
+            entry, path = row.split("\t",1)
+            index.setdefault(path,[]).append(entry)
     names.update(git("ls-files","-z","--others","--exclude-standard").split("\0"))
     files = {}
     for name in sorted(names):
         if not name or name.startswith(".agent-managed/"):
             continue
         path = Path(name)
-        files[name] = [digest_file(path),path.stat().st_mode] if path.is_file() else None
-    return dict(head=git("rev-parse","HEAD").strip(),files=files,unstaged=bool(git("diff","--name-only","-z","--")))
+        disk = [digest_file(path),path.stat().st_mode] if path.is_file() else None
+        files[name] = [disk,index.get(name)]
+    # Include the index side of an unstaged edit even if the disk is restored.
+    local = subprocess.check_output(["git","diff","--binary","--no-ext-diff","--no-textconv","--"])
+    return dict(head=git("rev-parse","HEAD").strip(), files=files,
+                localDigest=hashlib.sha256(local).hexdigest())
 
 
 def handoff(state,source):
@@ -236,7 +245,8 @@ def handoff(state,source):
     review = next((e for e in reversed(events) if e["stage"]=="reviewer"),{})
     current = snapshot()
     previous = review.get("snapshot",{})
-    full = previous.get("head") != current["head"] or previous.get("unstaged",False) or current["unstaged"]
+    full = (previous.get("head") != current["head"]
+            or previous.get("localDigest") != current["localDigest"])
     old = previous.get("files",{})
     files = current["files"]
     changed = sorted(k for k in old.keys() | files.keys()
@@ -261,9 +271,20 @@ def brief(state, source, role):
     """Keep the original evidence local. Bind the small view to the entire ledger."""
     events = state["events"]
     last = next((e for e in reversed(events) if e["stage"] == "tests" and e["source"] == source and e["result"] == "pass"), None)
-    data = dict(role=role, model=state["models"][role], source=source,
+    data = dict(role=role, model=state["models"]["qa" if role=="design" else role], source=source,
                 cases=state["cases"], decisions=state["decisions"],
                 findings=summary(state)["findings"])
+    if role in ("design","qa"):
+        data.pop("findings")
+        data["expected"] = {key:row["expected"] for key,row in state["matrix"].items()}
+    if role in ("qa","reviewer"):
+        info = handoff(state,source)
+        data["suite"] = info["suite"]
+        if role == "qa":
+            data["handoff"] = info["digest"]
+        else:
+            data.update(fullReview=info["fullReview"], changed=info["changed"],
+                        previousReview=info["previousReview"])
     if role == "engineer":
         data["writer"] = writer(state)
         data["remaining"] = state["budget"] - sum(e["tokens"] for e in events)

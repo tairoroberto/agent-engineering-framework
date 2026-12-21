@@ -75,5 +75,6 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 
 - [x] P9–P12 — Matriz TLC proporcional, suíte independente congelada, impacto por símbolo e arquitetura, evidência de falha associada ao caso, gates ligados à revisão. [Testes](../tests/test_engineer_v2.py).
 - [x] P13–P16 — Três agentes no perfil compacto OpenCode, retomada por próxima ação, importação de recibos nativos e candidatos de aprendizado locais. [Protocolo](engineer.md).
-- [ ] P17 — Nova comparação isolada com as três implementações anteriores.
+- [x] P17a — Comparação isolada contra três entregas anteriores. Primeira tentativa 90 de 112. Após reparos 105 de 112 na bateria original e 112 de 112 com respostas assinadas. Até o bloqueio foram 335.188 tokens sem cache em três sessões e 53.893 de supervisão.
+- [ ] P17b — Publicação e medição final pendentes. Um teste de unicidade falhou também na base original. Na amostra isolada, uma falha em quatro execuções na base e nenhuma em quatro na branch. Aguardar decisão sobre reparo separado, repetir gates e encaminhar saída detalhada ao QA e à revisão antes do PR.
 - [x] P12a — Reconhecer diagnóstico Pest separado da linha do caso somente em falha individual inequívoca, com teste negativo para resultados ambíguos.

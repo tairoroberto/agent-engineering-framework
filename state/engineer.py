@@ -156,7 +156,10 @@ def record(state, event, source):
     require(field(event, "model") == state["models"].get(role), "wrong model")
     session = field(event, "session")
     if role == "engineer":
-        require(all(e["session"] == session for e in state["events"] if e["role"] == role), "writer changed")
+        late = stage == "usage" and any(t["writer"] == session for t in state.get("transfers", []))
+        require(late or acceptance.writer(state) in (None,session), "writer changed")
+    else:
+        require(all(t["successor"] != session for t in state.get("transfers", [])), "reserved writer session")
     require(all(e["role"] == role for e in state["events"] if e["session"] == session), "shared session")
     if "meter" in event:
         meter(state, event)
@@ -256,7 +259,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("start","report","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
+    parser.add_argument("action", choices=("start","brief","resume","report","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -306,6 +309,25 @@ def execute(args, path):
             json.dump(state, stream)
     else:
         state = json.loads(path.read_text())
+        if args.action in ("brief","resume"):
+            before = status(state,source)
+            require(state.get("version")==3 and not before["stop"] and
+                    not any(k.startswith("stale:") for k in before["pending"]), "need current v3 evidence")
+            if args.action == "brief":
+                require(len(args.command)==1 and args.command[0]=="engineer", "expected engineer")
+                print(json.dumps(acceptance.brief(state,source,args.command[0])))
+                return
+            require(not before["passed"], "already approved")
+            data = json.load(sys.stdin)
+            current = acceptance.brief(state,source,"engineer")
+            require(field(data,"writer")==current["writer"] and field(data,"digest")==current["digest"],
+                    "stale writer handoff")
+            successor = field(data,"successor")
+            used = {e["session"] for e in state["events"]}
+            used.update(t["successor"] for t in state.get("transfers",[]))
+            require(successor not in used, "successor must be a fresh session")
+            state.setdefault("transfers",[]).append(dict(writer=current["writer"],successor=successor,
+                                                        digest=current["digest"],source=source))
         if args.action == "supplement":
             reason = status(state,source)["next"]
             require(reason in ("evidence_required","decision_required"), "no open request")
@@ -362,7 +384,7 @@ def execute(args, path):
         if args.action == "learn":
             require(status(state, source)["passed"], "learn only from verified delivery")
             engineer_runtime.learn(state, json.load(sys.stdin))
-        if args.action in ("record", "gate", "ingest", "learn", "supplement"):
+        if args.action in ("record", "gate", "ingest", "learn", "supplement", "resume"):
             with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
                 json.dump(state, stream)
             os.replace(stream.name, path)

@@ -1,7 +1,7 @@
 # Engineer — default for new implementation requests
 
-One primary session owns planning, tests, production changes and fixes. Keep
-the same writer on resume. No Planner or Developer dispatch. Preserve project
+One active writer owns planning, tests, production changes and fixes. Keep a warm
+session or use the explicit v3 resume transfer after a cold interruption. No Planner or Developer dispatch. Preserve project
 rules, approved model/provider boundaries, privacy, protected branches and
 required checks. Never self-review. Existing DispatchPlans and explicit legacy
 commands stay on their original protocol. Do not mix their receipts.

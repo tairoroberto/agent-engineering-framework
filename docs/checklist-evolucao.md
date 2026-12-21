@@ -98,3 +98,9 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] Medir até o PR em rascunho. Foram 529.133 tokens sem cache nas 88 mensagens do OpenCode (+20,0% sobre a versão 2) e 7.553.580 em cache (−31,4%). Supervisão separada de 153.012, incluindo a pausa, retomada e outros trabalhos da comparação. A chamada inicial do autor após a pausa teve 125.627 tokens de entrada sem cache.
 
 Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache no OpenCode. Investigar retomada do autor após perda de cache e revisão completa causada por arquivos locais fora do índice. Manter as verificações independentes.
+
+## Engineer 3.1 — gestão de contexto
+
+- [x] C1 — Retomada do Engineer com passagem explícita de autoria e consumo acumulado.
+- [ ] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
+- [ ] C3 — Validar em consumidor temporário, repetir login em branch e PR separados e medir até o PR.

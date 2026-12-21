@@ -146,7 +146,7 @@ Freeze independentIds as distinct [class, name] pairs from the approved JUnit in
 Use `handoff` after a long interruption or repair. Send the compact result,
 design obligations and bundle to a replacement independent QA session on
 the same approved model. Repeat the handoff digest in the final reply and
-supply handoff on ingest. Never rotate the writer. Compare changed paths to
+supply handoff on ingest. Use an explicit transfer for a cold writer. Compare changed paths to
 the last review. A new base requires full review. The path list is a hint,
 not approval. Verify the complete final diff including file modes and index.
 
@@ -156,3 +156,17 @@ session since the last receipt. messages only counts the imported stream.
 Never sum these two measures. Interventions count attached supplements.
 ms measures observed stream spans, not wall time to PR or external waits.
 Record failed and aborted attempts separately if no receipt was imported.
+
+## Context management
+
+Prefer a warm writer when available. Before a long interruption, ingest the
+latest tests or usage, save outstanding decisions and stop the old session.
+On a cold resume run `brief engineer` in the same checkout. Pass the approved
+goal, current spec location, unresolved diagnostics and the brief to a fresh
+session of the same model. Keep it read-only until the supervisor calls
+`resume` with {"writer":"prior-id","successor":"fresh-id","digest":"brief-digest"}.
+Use a new delivery-specific ID, never a QA or reviewer session. A transfer
+changes receipt ownership, not OS permissions. Confirm the old process has
+stopped. The previous session cannot submit more work. This does not reset
+usage, change the budget or waive tests. Reread only affected symbols and
+the current diff. Never transfer to evade a blocked delivery.

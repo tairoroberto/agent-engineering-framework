@@ -248,3 +248,26 @@ def handoff(state,source):
                 if e["source"]==source and e["stage"]!="usage"],supplements=state.get("supplements",{}))
     info["digest"] = hashlib.sha256(json.dumps(info,sort_keys=True).encode()).hexdigest()
     return info
+
+
+def writer(state):
+    transfers = state.get("transfers", [])
+    if transfers:
+        return transfers[-1]["successor"]
+    return next((e["session"] for e in state["events"] if e["role"] == "engineer"), None)
+
+
+def brief(state, source, role):
+    """Keep the original evidence local. Bind the small view to the entire ledger."""
+    events = state["events"]
+    last = next((e for e in reversed(events) if e["stage"] == "tests" and e["source"] == source and e["result"] == "pass"), None)
+    data = dict(role=role, model=state["models"][role], source=source,
+                cases=state["cases"], decisions=state["decisions"],
+                findings=summary(state)["findings"])
+    if role == "engineer":
+        data["writer"] = writer(state)
+        data["remaining"] = state["budget"] - sum(e["tokens"] for e in events)
+    if last:
+        data["command"] = json.loads(Path(last["evidence"]).read_text())["command"]
+    data["digest"] = hashlib.sha256(json.dumps([data,state],sort_keys=True).encode()).hexdigest()
+    return data

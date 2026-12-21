@@ -1,4 +1,6 @@
-# Engineer 1.10
+# Engineer
+
+For new work see [Engineer 3](#engineer-3). Keep the following protocols for existing work.
 
 Use the primary agent or OpenCode `/engineer`. Explicit `/feature`, `/continue`
 and prior DispatchPlans keep the legacy workflow. Invoke from the Git root
@@ -147,3 +149,10 @@ the same approved model. Repeat the handoff digest in the final reply and
 supply handoff on ingest. Never rotate the writer. Compare changed paths to
 the last review. A new base requires full review. The path list is a hint,
 not approval. Verify the complete final diff including file modes and index.
+
+Export `report md` or `report csv` outside the checkout. Compare within size
+and matching harnesses. Ledger counters include unimported steps in the same
+session since the last receipt. messages only counts the imported stream.
+Never sum these two measures. Interventions count attached supplements.
+ms measures observed stream spans, not wall time to PR or external waits.
+Record failed and aborted attempts separately if no receipt was imported.

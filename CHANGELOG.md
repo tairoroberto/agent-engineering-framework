@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.12.0 — Engineer 3
+
+- Add strict independent verification, compact resumptions, per-call usage and reports. Existing ledgers retain their protocol.
+
 ### Delivery quality and operating costs — 2026-12-19
 
 - Track attempts through acceptance, measured checks, fixes, timings and sample coverage. Preserve unknown costs and distinguish observations from manual counters.

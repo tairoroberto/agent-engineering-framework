@@ -112,3 +112,11 @@ class V3(unittest.TestCase):
                         dict(mutant,output="FAIL unrelated wrong region")):
             with self.assertRaises(ValueError):
                 acceptance.mutation(green,invalid,"keeps region","wrong region")
+
+    def test_usage(self):
+        state = dict(complexity="low",events=[dict(stage="qa",role="qa",result="pass",tokens=111,cached=200,
+                     startedMs=12,endedMs=82,repeatedReads=2,calls=[dict(input=100,output=5,reasoning=1,cache=dict(read=0,write=0))])])
+        row = engineer_runtime.metrics(state)[0]
+        self.assertEqual((row["ms"],row["uncached"],row["messages"],row["firstCold"]),(70,111,106,100))
+        del state["events"][0]["calls"][0]["reasoning"]
+        self.assertIsNone(engineer_runtime.metrics(state)[0]["messages"])

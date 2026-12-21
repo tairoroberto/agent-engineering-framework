@@ -37,8 +37,8 @@ def receipt(state, request, source, directory):
         part = row.get("part", {})
         if row["type"] == "text":
             last = part
-        if row["type"]=="step_finish" and part.get("tokens"):
-            t = part["tokens"]
+        if row["type"]=="step_finish":
+            t = part.get("tokens") or {}
             calls.append(dict(at=row["timestamp"],input=t.get("input"),output=t.get("output"),
                               reasoning=t.get("reasoning"),cache=t.get("cache")))
         if part.get("tool") in ("read", "grep", "glob"):
@@ -136,3 +136,41 @@ def learn(state, data):
     lessons = state.setdefault("candidates", [])
     if candidate not in lessons:
         lessons.append(candidate)
+
+
+def metrics(state):
+    rows = []
+    for e in state["events"]:
+        calls = e.get("calls",[])
+        first = calls[0] if calls else {}
+        values = [c.get(k) for c in calls for k in ("input","output","reasoning")]
+        elapsed = None
+        if e.get("startedMs") is not None and e.get("endedMs") is not None:
+            elapsed = e["endedMs"] - e["startedMs"]
+        rows.append(dict(size=state.get("complexity"), role=e["role"], stage=e["stage"], result=e["result"],
+                         uncached=e["tokens"],cached=e["cached"],ms=elapsed,
+                         messages=sum(values) if values and all(type(x) is int for x in values) else None,
+                         firstCold=first.get("input") if (first.get("cache") or {}).get("read")==0 else None,
+                         repeats=e.get("repeatedReads"), calls=len(calls) or None,
+                         interventions=int(e.get("digest") in state.get("supplements",{}))))
+    return rows
+
+
+def report(state, fmt):
+    import csv
+    import sys
+    rows = metrics(state)
+    if not rows:
+        raise ValueError("no measurements")
+    if fmt == "csv":
+        writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    elif fmt == "md":
+        print("| " + " | ".join(rows[0]) + " |")
+        print("|" + "---|" * len(rows[0]))
+        for row in rows:
+            print("| " + " | ".join(str(x) if x is not None else "?" for x in row.values()) + " |")
+        print("\nLedger tokens",sum(r["uncached"] for r in rows)," / cache",sum(r["cached"] for r in rows))
+    else:
+        raise ValueError("report requires csv or md")

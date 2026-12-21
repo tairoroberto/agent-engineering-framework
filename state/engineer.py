@@ -256,7 +256,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("start","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
+    parser.add_argument("action", choices=("start","report","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -289,6 +289,7 @@ def execute(args, path):
         state = plan(data, source)
         if args.action == "start":
             state["version"] = 3
+            state["complexity"] = data["complexity"]
             state["decisions"] = acceptance.decisions(data,"qa" in state["models"])
             if "qa" in state["models"]:
                 count = data.get("independentCount")
@@ -312,6 +313,10 @@ def execute(args, path):
             note = field(json.load(sys.stdin), "note")
             require(len(note) <= 2000, "use a concise decision or evidence reference")
             state.setdefault("supplements", {})[last["digest"]] = note
+        if args.action == "report":
+            require(len(args.command)==1,"report requires md or csv")
+            engineer_runtime.report(state,args.command[0])
+            return
         if args.action == "handoff":
             require(state.get("version")==3 and not any(k.startswith("stale:") for k in status(state,source)["pending"]), "need current v3 evidence")
             print(json.dumps(acceptance.handoff(state,source)))

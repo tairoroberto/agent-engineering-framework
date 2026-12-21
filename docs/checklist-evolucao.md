@@ -67,5 +67,6 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P7.4 — Importar deltas de sessões OpenCode V2 e Codex exec por recibo.
 - [x] P7.5–P7.6 — Retomada e geração de adaptadores para OpenCode, Codex e Copilot. Execução nativa dos três ambientes ainda não comparada.
 - [x] P8.1 — Congelar a bateria comum da DEV-199 antes do novo desenvolvimento. SHA256 do manifesto f63d64b70e23fa1931f18d15192087d2a2debfc16cf7b7ef1237135cfd7d1d69.
-- [ ] P8.2–P8.5 — Atualizar consumidores, repetir benchmark isolado, comparar qualidade, tokens, supervisão e simplicidade até o PR.
+- [x] P8.2–P8.5 — Experimento isolado até PR draft em 21/12/2026. Três sessões, 404.602 tokens sem cache por mensagem contra 2.606.960 antes. Supervisão parcial separada de 85.113. Foram 5.922 testes aprovados e 39 ignorados. Bateria externa original 105 de 112, variante assinada 112 de 112. Modelos e contexto diferentes limitam inferência causal.
+- [ ] Consumidores — Dois projetos sincronizados com doctor e segunda sincronização sem alterações. Terceiro aguarda escolha do harness principal por conflito local.
 - [x] P7.4a — OpenCode 2.5.1 mantém time_busy histórico. Reproduzido em sessão real, corrigido e coberto por teste com atividade anterior, simultânea e posterior a time_idle. Separar o total por sessão da soma de mensagens na comparação.

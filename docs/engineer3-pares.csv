@@ -1,0 +1,14 @@
+size,context,role,input,output,reasoning,cache,ok
+large,context,engineer,1215,119,59,0,True
+large,context,qa-recheck,158,119,53,1209,True
+large,context,qa,1212,117,0,0,False
+large,context,reviewer,1349,7,14,0,True
+large,plain,engineer,1168,119,59,0,True
+large,plain,qa,1165,119,113,0,True
+large,plain,reviewer,1302,7,29,0,True
+medium,context,engineer,1090,49,29,0,True
+medium,context,reviewer,1154,7,30,0,True
+medium,plain,engineer,1043,49,32,0,True
+medium,plain,reviewer,1107,7,27,0,True
+small,context,engineer,1004,21,109,0,True
+small,plain,engineer,957,21,23,0,True

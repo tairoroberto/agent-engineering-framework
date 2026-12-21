@@ -32,7 +32,8 @@ class V3(unittest.TestCase):
             cmd = [sys.executable,"-c","import sys,shutil;shutil.copy(sys.argv[1]+'/test',sys.argv[2])",str(root/".agent-managed/runtime/frozen"),"{report}"]
             plan = dict(complexity="high",risk="high",symbols=["Api"],models=models,
                         matrix={k:dict(test=v,expected=k) for k,v in tests.items()},
-                        gates={"independent":cmd},independentCount=2)
+                        gates={"independent":cmd},independentCount=2, independentIds=[["","x"],["","y"]],
+                        decisions={"change":dict(state="new",input="valid",preserve="region")})
             source = json.loads(cli("start",data=plan))["source"]
             runtime = root/".agent-managed/runtime"
             suite = runtime/"frozen"
@@ -75,7 +76,30 @@ class V3(unittest.TestCase):
     def test_junit(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/"report"
+            p.write_text('<testsuite><testcase name="b"/></testsuite>')
+            with self.assertRaises(ValueError):
+                acceptance.independent_result(p,1,[["","a"]])
             for case in ('<testcase name="a"/>','<testcase name="b"><skipped/></testcase>', ''):
                 p.write_text('<testsuite><testcase name="a"/>'+case+'</testsuite>')
                 with self.assertRaises(ValueError):
                     acceptance.independent_result(p,2)
+
+    def test_decisions(self):
+        data = {"matrix":{"change":{"expected":"profile","test":"creates"}}}
+        with self.assertRaises(ValueError):
+            acceptance.decisions(data, True)
+        data["decisions"] = {"change":{"state":"new","input":"verified","preserve":"region"}}
+        self.assertIn("change",acceptance.decisions(data, True))
+        data["decisions"]["change"]["input"] = ""
+        with self.assertRaises(ValueError):
+            acceptance.decisions(data, True)
+
+    def test_mutation(self):
+        green=dict(source="a",command=["run"],exit=0,output="✓ keeps region")
+        mutant=dict(source="b",command=["run"],exit=1,output="FAIL keeps region wrong region")
+        acceptance.mutation(green,mutant,"keeps region","wrong region")
+        for invalid in (dict(mutant,output="FAIL keeps region suffix wrong region"),
+                        dict(mutant,output="FAIL keeps region wrong region\nconnection refused"),dict(mutant,source="a"),dict(mutant,exit=0),dict(mutant,command=["other"]),
+                        dict(mutant,output="FAIL unrelated wrong region")):
+            with self.assertRaises(ValueError):
+                acceptance.mutation(green,invalid,"keeps region","wrong region")

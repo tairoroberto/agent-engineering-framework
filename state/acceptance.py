@@ -150,7 +150,7 @@ def verify_exact(cases, output):
         raise ValueError("empty suite")
 
 
-def independent_result(path, count):
+def independent_result(path, count, inventory=None):
     try:
         root = ET.parse(path)
     except ET.ParseError as exc:
@@ -164,6 +164,8 @@ def independent_result(path, count):
         ids.append([case.get("classname", case.get("class","")), name])
     if len(ids) != count or len(set(map(tuple,ids))) != count:
         raise ValueError("independent suite requires the full distinct PASS count")
+    if inventory is not None and sorted(ids) != inventory:
+        raise ValueError("frozen test inventory changed")
     return dict(ids=sorted(ids), reportHash=digest_file(path))
 
 
@@ -172,7 +174,7 @@ def bundle(state, source):
     for event in state["events"]:
         if event["source"] != source or event["stage"] == "usage":
             continue
-        item = {key:event[key] for key in ("stage","result","digest","suite","finding") if key in event}
+        item = {key:event[key] for key in ("stage","result","digest","suite","finding","mutationDigest","mutatedCase") if key in event}
         if event["stage"] == "tests":
             item["command"] = json.loads(Path(event["evidence"]).read_text())["command"]
         if event["stage"] == "qa":
@@ -180,5 +182,35 @@ def bundle(state, source):
         if event["digest"] in state.get("supplements", {}):
             item["supplement"] = state["supplements"][event["digest"]]
         items.append(item)
-    return dict(source=source, cases=state["cases"], evidence=items,
+    return dict(source=source, cases=state["cases"], decisions=state.get("decisions",{}), evidence=items,
                 gates={k:{field:value for field,value in v.items() if field!="ids"} for k,v in state.get("gateResults",{}).items() if state["checks"][k]==source})
+
+
+def decisions(data, required):
+    rows = data.get("decisions", {})
+    if not isinstance(rows,dict) or (required and "change" not in rows):
+        raise ValueError("map at least the change transition for QA")
+    for case, row in rows.items():
+        if (case not in data["matrix"] or not isinstance(row,dict)
+                or not all(isinstance(row.get(k),str) and row[k].strip() for k in ("state","input","preserve"))):
+            raise ValueError("decisions require a matrix ID, state, input and preserve")
+    return rows
+
+
+def mutation(green, mutant, name, reason):
+    if (not mutant.get("source") or green["source"] == mutant["source"] or mutant["exit"] == 0
+            or green["exit"] != 0 or green["command"] != mutant["command"] or not reason.strip()
+            or reason in green["output"]):
+        raise ValueError("invalid mutation proof")
+    verify_exact({"target":name},green["output"])
+    verify_failure_id(name,reason,mutant["output"])
+    verify_red(name,reason,mutant["output"],False)
+
+
+def verify_failure_id(name, reason, output):
+    if re.search(r"ModuleNotFoundError|command not found|connection refused|could not connect",output,re.I):
+        raise ValueError("environment failure")
+    text = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    if not re.search(r"^\s*(?:⨯|✗|FAIL|FAILED)\s+(?:it )?" + re.escape(name)
+                     + r"(?:\s+" + re.escape(reason) + r"|\s+[\d.]+m?s)?[ \t]*$", text,re.M):
+        raise ValueError("missing exact failed test ID")

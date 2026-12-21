@@ -10,7 +10,7 @@ commands stay on their original protocol. Do not mix their receipts.
    missing decision when allowed. Confirm it in source. Apply Ponytail. Use
    TLC as the single requirements source. For LOW/LOW keep a focused case
    inline. Otherwise use the feature spec, referencing its IDs in the plan.
-2. Before editing use `prepare` with a matrix, never legacy `plan` for new deliveries. Run the managed `state/engineer.py` from the consumer
+2. Before editing use Engineer 3 `start` with a matrix, never legacy `plan` for new deliveries. Run the managed `state/engineer.py` from the consumer
    root as described in `docs/engineer.md`. Classify complexity and risk.
    Auth, identity and irreversible data changes require HIGH or CRITICAL risk.
    Map observable outcomes to named tests including refusal and preserved
@@ -21,7 +21,7 @@ commands stay on their original protocol. Do not mix their receipts.
    to obtain PASS. Prove a relevant RED before GREEN or document a targeted
    mutation failing for the intended reason. Run project gates after fixes.
 4. Except LOW/LOW obtain independent read-only review of the whole change.
-   Request one consolidated findings list. Recheck the delta plus affected
+   After QA passes where required, request one consolidated findings list. Recheck the delta plus affected
    invariants after fixes. Independent QA executes frozen and required cases
    on final source. Honor stronger project/user requirements at every level.
    Use authorized distinct sessions and approved capable models. Send only
@@ -31,9 +31,21 @@ commands stay on their original protocol. Do not mix their receipts.
    Record actual usage per session including failures, cached separately.
    Publish only after status passed, required gates and explicit authorization.
 
-For v2 use status.next as the handoff. Inspect impact paths once, including
+For v3 use status.next as the handoff. Inspect impact paths once, including
 constructor calls, contracts and architecture tests. Keep a short list of
 unresolved symbols. Stop repeated reads with unchanged inputs. Pass only
 new findings and changed paths to returning roles. QA runs the same verbose
 focused command as the writer. Verify mandatory gates before requesting
 review. Store only sanitized learning candidates linked to passing evidence.
+
+
+For ambiguous behavior, resolve facts from existing patterns and tests before
+asking about business decisions. Recheck at most five relevant ai-memory hits
+against source, if authorized. Use Serena references on uncertain shared
+contracts when available. Check dynamic callers separately. Fall back to
+targeted search. Never assume a historical exception is a requirement.
+For QA work, key decisions by matrix ID with state, input and preserve. Walk
+through existing, new, partial and conflicting states where relevant. Include
+side effects and interruptions. QA challenges assumptions independently and
+freezes unseen cases before implementation. Use a disposable targeted mutation
+for uncertain critical invariants. Restore and verify exact inputs afterwards.

@@ -95,6 +95,9 @@ def receipt(state, request, source, directory):
     if stage == "tests":
         for key in ("evidence", "redOrMutation", "failure", "failedCase"):
             event[key] = request[key]
+        if v3 and "mutation" in request:
+            for key in ("mutation","mutatedCase","mutationReason"):
+                event[key] = request[key]
         event["result"] = "pass"
     else:
         verdict = re.match(r"^\s*\**(PASS|FAIL|CHANGE_REQUIRED|EVIDENCE_REQUIRED|DECISION_REQUIRED)\b", last["text"])

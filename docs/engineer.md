@@ -131,3 +131,12 @@ requesting role must reassess the same source. FAIL or CHANGE_REQUIRED requires
 a revised source. Never convert a defect to a documentation request. Store
 bundles locally, check for sensitive output before sharing. Only status returning
 passed authorizes completion of technical checks.
+
+For deliveries requiring QA add decisions to the same matrix spec, for example
+`"decisions":{"change":{"state":"new","input":"verified","preserve":"region"}}`.
+Expected outcomes already live in matrix. Include relevant refusal and recovery
+transitions. Record independent QA scenarios outside the writer context.
+For a directed mutation, capture the same focused command in an isolated
+mutated copy. Attach mutation (capture path), mutatedCase (ID) and mutationReason
+(failing diagnostic) to the tests event. This supplements the original RED.
+Freeze independentIds as distinct [class, name] pairs from the approved JUnit inventory before coding. The complete set must match.

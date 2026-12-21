@@ -92,6 +92,8 @@ def status(state, source):
                 continue
             try:
                 valid = acceptance.digest_file(e["evidence"]) == e["digest"]
+                if "mutationDigest" in e:
+                    valid &= acceptance.digest_file(e["mutation"]) == e["mutationDigest"]
                 if "redDigest" in e:
                     valid &= acceptance.digest_file(e["redOrMutation"]) == e["redDigest"]
                 if e["stage"] in ("design", "qa"):
@@ -208,10 +210,17 @@ def record(state, event, source):
                 if state.get("version", 1) >= 2:
                     require(red.get("source") and red["source"] != source, "RED must precede fix")
                     failed = state["cases"][field(event, "failedCase")]
+                    if v3:
+                        acceptance.verify_failure_id(failed,event["failure"],red["output"])
                     acceptance.verify_red(failed, event["failure"], red["output"],
                                           red["command"] != green["command"])
                     require(not re.search(r"ModuleNotFoundError|command not found|connection refused", red["output"], re.I),
                             "invalid environment RED")
+                    if v3 and "mutation" in event:
+                        path = Path(field(event,"mutation"))
+                        acceptance.mutation(green,json.loads(path.read_text()),
+                                            state["cases"][field(event,"mutatedCase")],field(event,"mutationReason"))
+                        event["mutationDigest"] = acceptance.digest_file(path)
                     event["redDigest"] = acceptance.digest_file(event["redOrMutation"])
         if stage in ("reviewer", "qa", "design"):
             report = json.loads(evidence.read_text())
@@ -276,10 +285,17 @@ def execute(args, path):
         state = plan(data, source)
         if args.action == "start":
             state["version"] = 3
+            state["decisions"] = acceptance.decisions(data,"qa" in state["models"])
             if "qa" in state["models"]:
                 count = data.get("independentCount")
                 require("{report}" in state["gates"].get("independent", []) and type(count) is int and count > 0,
                         "declare the independent gate and independentCount")
+                inventory = data["independentIds"]
+                require(isinstance(inventory,list) and len(inventory)==count
+                        and all(isinstance(pair,list) and len(pair)==2 and all(isinstance(x,str) for x in pair)
+                                and pair[1].strip() for pair in inventory)
+                        and len(set(map(tuple,inventory)))==count,"freeze distinct [class, name] pairs")
+                state["independentIds"] = sorted(inventory)
                 state["independentCount"] = count
         with path.open("x") as stream:
             json.dump(state, stream)
@@ -313,7 +329,7 @@ def execute(args, path):
                     argv = [str(report) if independent and arg == "{report}" else arg for arg in command]
                     run = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                     if independent and run.returncode == 0:
-                        details = acceptance.independent_result(report, state["independentCount"])
+                        details = acceptance.independent_result(report, state["independentCount"], state["independentIds"])
                 require(source == fingerprint(), "gate changed source")
                 if run.returncode:
                     print(run.stdout.decode(errors="replace")[-1800:], file=sys.stderr)

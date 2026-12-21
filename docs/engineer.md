@@ -106,3 +106,28 @@ After approval use `learn` with scope (task/project/profile/framework), note
 and evidence (event digest). Candidates are deduplicated and remain local.
 Review before promoting to ai-memory. Never promote a project-specific
 exception to a general rule automatically.
+
+## Engineer 3
+
+New deliveries use `start` with the prepare matrix and exact case names (one row
+per required parameter, excluding Pest's "it " prefix). Keep existing ledgers on
+their original protocol. For high risk or opt-in QA declare independentCount
+and an approved independent gate. Its argument vector must contain the absolute
+frozen suite directory and a separate literal {report} argument. Example
+`["pytest","/tmp/frozen","--junitxml","{report}"]`. Choose a trusted runner
+that executes that directory and writes JUnit XML to the given fresh path.
+Review the command and expected inventory independently. The local ledger
+checks distinct IDs, count, outcomes, command and frozen directory digest.
+It cannot attest an untrusted runner.
+
+Follow status.next. After design, capture RED and GREEN, record tests and run
+the gates. Run QA before reviewer. Manual QA pass receipts must include
+execution with command, exit and verbose output just like native ingest.
+Generate `bundle` in .agent-managed/runtime for each handoff. Keep verification
+notes there, separate from requirements. A changed tracked spec still invalidates
+checks. For EVIDENCE_REQUIRED or DECISION_REQUIRED use `supplement` with
+{"note":"verified evidence reference or authorized decision"} on stdin. The
+requesting role must reassess the same source. FAIL or CHANGE_REQUIRED requires
+a revised source. Never convert a defect to a documentation request. Store
+bundles locally, check for sensitive output before sharing. Only status returning
+passed authorizes completion of technical checks.

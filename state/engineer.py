@@ -80,10 +80,13 @@ def status(state, source):
     current = {e["stage"]: e for e in events if e["source"] == source}
     required = ["tests"] + [r for r in state["models"] if r != "engineer"]
     pending = [r for r in required if current.get(r, {}).get("result") != "pass"]
+    if state.get("version") == 3 and "qa" in pending and "reviewer" in pending:
+        pending.remove("reviewer")
+        pending.append("reviewer")
     if "qa" in required and not any(e["stage"] == "design" and e["result"] == "pass" for e in events):
         pending.insert(0, "design")
     extra = {}
-    if state.get("version") == 2:
+    if state.get("version", 1) >= 2:
         for e in events:
             if e["result"] != "pass" or (e["source"] != source and e["stage"] != "design"):
                 continue
@@ -101,6 +104,14 @@ def status(state, source):
         pending = ([s for s in pending if s not in ("reviewer", "qa")] +
                    ["gate:" + key for key in missing] +
                    [s for s in pending if s in ("reviewer", "qa")])
+        if state.get("version") == 3:
+            for role in ("qa", "reviewer"):
+                last = current.get(role, {})
+                result = last.get("result")
+                if result in ("decision_required","evidence_required") and last["digest"] not in state.get("supplements", {}):
+                    pending.insert(0,result)
+                if result == "fail":
+                    pending.insert(0,"revision")
         extra = acceptance.summary(state)
     failures = len({e["source"] for e in events if e["result"] == "fail" and e["stage"] in ("qa", "reviewer")})
     stop = total >= state["budget"] or failures >= 3
@@ -149,12 +160,20 @@ def record(state, event, source):
         meter(state, event)
     for key in ("tokens", "cached"):
         require(type(event.get(key)) is int and event[key] >= 0, f"invalid {key}")
-    require(event.get("result") in ("pass", "fail"), "result required")
+    v3 = state.get("version") == 3
+    allowed = {"pass", "fail"}
+    if v3 and stage in ("reviewer","qa"):
+        allowed.update(("evidence_required","decision_required"))
+        if stage == "reviewer":
+            require("qa" not in before["pending"], "independent QA required before review")
+    require(event.get("result") in allowed, "result required")
     evidence = Path(field(event, "evidence"))
     require(evidence.is_file() and evidence.stat().st_size > 0, "empty or missing receipt")
     digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
     require(all(e["digest"] != digest for e in state["events"]), "duplicate receipt")
     require(event.get("source") == source, "stale receipt")
+    if v3 and stage != "usage":
+        require(before["next"] == stage, "expected " + before["next"])
     if stage != "usage":
         require(not any(s.startswith("stale:") for s in before["pending"]), "restore evidence first")
         require(not before["stop"], "budget or repair limit reached")
@@ -179,13 +198,14 @@ def record(state, event, source):
                 require(red["exit"] != 0 and red["output"].strip() and red["command"], "missing RED")
                 green = json.loads(evidence.read_text())
                 require(green["source"] == source and green["exit"] == 0 and green["output"].strip()
-                        and (green["command"] == red["command"] or (state.get("version") == 2 and
+                        and (green["command"] == red["command"] or (state.get("version", 1) >= 2 and
                              red["command"] == green["command"] + ["--filter", state["cases"][field(event, "failedCase")]])),
                         "invalid GREEN")
                 require(field(event, "failure") in red["output"] and event["failure"] not in green["output"],
                         "expected failure not demonstrated")
-                acceptance.verify_cases(state["cases"], green["output"])
-                if state.get("version") == 2:
+                verify = acceptance.verify_exact if v3 else acceptance.verify_cases
+                verify(state["cases"], green["output"])
+                if state.get("version", 1) >= 2:
                     require(red.get("source") and red["source"] != source, "RED must precede fix")
                     failed = state["cases"][field(event, "failedCase")]
                     acceptance.verify_red(failed, event["failure"], red["output"],
@@ -201,14 +221,21 @@ def record(state, event, source):
             for key in keys:
                 require(field(report, key) == field(event, key), "independent receipt mismatch")
             finding = field(report, "findings")
-            if event["result"] == "fail":
+            if event["result"] != "pass":
                 event["finding"] = finding[:700]
-            if state.get("version") == 2 and stage in ("design", "qa"):
+            if state.get("version", 1) >= 2 and stage in ("design", "qa"):
                 require(acceptance.suite_hash(field(event, "suitePath")) == event["suite"], "suite content changed")
                 if stage == "qa":
                     design = next(e for e in state["events"] if e["stage"] == "design" and e["result"] == "pass")
                     require(session == design["session"], "resume independent QA session")
                     require(report.get("verified") == state["cases"], "QA mapping mismatch")
+                    if v3 and event["result"] == "pass":
+                        execution = report["execution"]
+                        test = next(e for e in reversed(state["events"]) if e["stage"]=="tests" and e["source"]==source)
+                        expected = json.loads(Path(test["evidence"]).read_text())["command"]
+                        require(execution["command"] == expected and execution["exit"] == 0, "wrong QA execution")
+                        acceptance.verify_exact(state["cases"],field(execution,"output"))
+                        event["execution"] = execution
     state["events"].append(dict(event, role=role, session=session, digest=digest))
     return status(state, source)
 
@@ -216,7 +243,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
+    parser.add_argument("action", choices=("start", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -242,15 +269,33 @@ def execute(args, path):
         print(json.dumps(dict(command=args.command, source=source, exit=run.returncode,
                               output=run.stdout.decode(errors="replace"))))
         sys.exit(run.returncode)
-    if args.action in ("plan", "prepare"):
+    if args.action in ("plan", "prepare", "start"):
         data = json.load(sys.stdin)
-        if args.action == "prepare":
+        if args.action != "plan":
             require("matrix" in data, "TLC acceptance matrix required")
         state = plan(data, source)
+        if args.action == "start":
+            state["version"] = 3
+            if "qa" in state["models"]:
+                count = data.get("independentCount")
+                require("{report}" in state["gates"].get("independent", []) and type(count) is int and count > 0,
+                        "declare the independent gate and independentCount")
+                state["independentCount"] = count
         with path.open("x") as stream:
             json.dump(state, stream)
     else:
         state = json.loads(path.read_text())
+        if args.action == "supplement":
+            reason = status(state,source)["next"]
+            require(reason in ("evidence_required","decision_required"), "no open request")
+            last = next(e for e in reversed(state["events"]) if e["source"] == source and e["result"] == reason)
+            note = field(json.load(sys.stdin), "note")
+            require(len(note) <= 2000, "use a concise decision or evidence reference")
+            state.setdefault("supplements", {})[last["digest"]] = note
+        if args.action == "bundle":
+            require(not any(k.startswith("stale:") for k in status(state,source)["pending"]), "stale evidence")
+            print(json.dumps(acceptance.bundle(state,source)))
+            return
         if args.action == "gate":
             require(args.command and args.command[0] in state["gates"], "unknown gate")
             name, *command = args.command
@@ -258,16 +303,29 @@ def execute(args, path):
             before = status(state, source)
             require(not before["stop"] and "design" not in before["pending"]
                     and not any(s.startswith("stale:") for s in before["pending"]), "blocked")
+            if name == "independent" and "independentCount" in state:
+                design = next(e for e in state["events"] if e["stage"]=="design" and e["result"]=="pass")
+                require(str(Path(design["suitePath"]).resolve()) in command, "pass frozen suite directory as an argument")
             if state["checks"].get(name) != source:
-                run = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                independent = name == "independent" and "independentCount" in state
+                with tempfile.TemporaryDirectory() as tmp:
+                    report = Path(tmp)/"junit.xml"
+                    argv = [str(report) if independent and arg == "{report}" else arg for arg in command]
+                    run = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    if independent and run.returncode == 0:
+                        details = acceptance.independent_result(report, state["independentCount"])
                 require(source == fingerprint(), "gate changed source")
                 if run.returncode:
                     print(run.stdout.decode(errors="replace")[-1800:], file=sys.stderr)
                     sys.exit(run.returncode)
+                if name == "independent" and "independentCount" in state:
+                    require(not any(k.startswith("stale:") for k in status(state,source)["pending"]), "suite changed")
                 state["checks"][name] = source
                 state.setdefault("gateResults", {})[name] = dict(
-                    sha256=hashlib.sha256(run.stdout).hexdigest(),
+                    command=command, source=source, sha256=hashlib.sha256(run.stdout).hexdigest(),
                     tail=run.stdout.decode(errors="replace")[-400:])
+                if name == "independent" and "independentCount" in state:
+                    state["gateResults"][name].update(suite=design["suite"], **details)
         if args.action == "record":
             record(state, json.load(sys.stdin), source)
         if args.action == "ingest":
@@ -275,7 +333,7 @@ def execute(args, path):
         if args.action == "learn":
             require(status(state, source)["passed"], "learn only from verified delivery")
             engineer_runtime.learn(state, json.load(sys.stdin))
-        if args.action in ("record", "gate", "ingest", "learn"):
+        if args.action in ("record", "gate", "ingest", "learn", "supplement"):
             with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
                 json.dump(state, stream)
             os.replace(stream.name, path)

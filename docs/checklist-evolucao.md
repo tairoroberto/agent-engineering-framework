@@ -78,3 +78,14 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] P17a — Comparação isolada contra três entregas anteriores. Primeira tentativa 90 de 112. Após reparos 105 de 112 na bateria original e 112 de 112 com respostas assinadas. Até o bloqueio foram 335.188 tokens sem cache em três sessões e 53.893 de supervisão.
 - [x] P17b — PR de comparação aberto após reparo isolado do teste instável. QA e revisão aprovaram a mesma versão. Foram 5.890 testes aprovados e 39 ignorados. Até o PR, 441.016 tokens sem cache por mensagem (+9,0% sobre a versão anterior), 11.003.518 em cache e 107.902 separados no Codex, incluindo supervisão e reparos. A meta de 95% na primeira tentativa continua aberta.
 - [x] P12a — Reconhecer diagnóstico Pest separado da linha do caso somente em falha individual inequívoca, com teste negativo para resultados ambíguos.
+
+## Engineer 3
+
+- [x] P0.1 — QA antes da revisão, evidência complementar separada de correção e comprovante automático.
+- [x] P0.2 — Casos exatos, parametrizações, execução vinculada da suíte independente e documentos de evidência isolados.
+- [x] P0.3 — Consumo por chamada, cache, etapa e releituras entre retomadas.
+- [ ] P1 — Decisões de domínio, impacto semântico, memória verificada, cenários independentes e mutação dirigida.
+- [ ] P2 — Retomada compacta, revisão incremental, skills sob demanda e verificações determinísticas.
+- [ ] P3.1 — Relatórios de consumo, falhas, tempo, intervenções e comparação por porte.
+- [ ] P3.2 — Experimentos com e sem memória e Serena, tarefa inédita e controle por porte.
+- [ ] P3.3 — Novo ensaio de login no OpenCode Desktop até o PR e comparação final.

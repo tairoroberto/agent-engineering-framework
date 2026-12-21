@@ -1,0 +1,81 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from state import acceptance, engineer, engineer_runtime
+
+
+class V3(unittest.TestCase):
+    def test_exact_cases(self):
+        for output in ("✓ login without proof","✓ login\n- login skipped","✓ login\nlogin ... skipped", "✓ login with data set A\n- login with data set B skipped",
+                       "✓ login\n✓ login", "✓ login\n⨯ login"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                acceptance.verify_exact({"change":"login"}, output)
+        acceptance.verify_exact({"a":"login[A]", "b":"login[B]"}, "✓ it login[A]  0.02s\n✓ it login[B]  0.01s")
+
+    def test_delivery(self):
+        import subprocess, sys
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            def run(*cmd, data=None, fail=False):
+                p = subprocess.run(cmd, cwd=root, input=json.dumps(data), text=True, capture_output=True)
+                self.assertEqual(p.returncode == 0, not fail, p.stderr or p.stdout)
+                return p.stdout
+            run("git","init")
+            run("git","-c","user.name=t","-c","user.email=t@example.org","commit","--allow-empty","-m","base")
+            def cli(*args, **kw):
+                return run(sys.executable,"-B",engineer.__file__,"demo",*args,**kw)
+            keys = "change negative contract concurrency regression rollback invariant".split()
+            tests = {k:"test_"+k for k in keys}
+            models = dict(qa="q",engineer="e",reviewer="r")
+            cmd = [sys.executable,"-c","import sys,shutil;shutil.copy(sys.argv[1]+'/test',sys.argv[2])",str(root/".agent-managed/runtime/frozen"),"{report}"]
+            plan = dict(complexity="high",risk="high",symbols=["Api"],models=models,
+                        matrix={k:dict(test=v,expected=k) for k,v in tests.items()},
+                        gates={"independent":cmd},independentCount=2)
+            source = json.loads(cli("start",data=plan))["source"]
+            runtime = root/".agent-managed/runtime"
+            suite = runtime/"frozen"
+            suite.mkdir()
+            (suite/"test").write_text('<testsuite><testcase name="x"/><testcase name="y"/></testsuite>')
+            def record(stage, result="pass", fail=False, **kwargs):
+                model = models["engineer" if stage=="tests" else "qa" if stage=="design" else stage]
+                event = dict(stage=stage,result=result,source=source,tokens=1,cached=0,model=model,
+                             session=model,verified=tests,findings="checked",**kwargs)
+                if stage in ("design","qa"):
+                    event.update(suite=acceptance.suite_hash(suite),suitePath=str(suite))
+                if stage!="tests":
+                    path = runtime/(stage+result)
+                    path.write_text(json.dumps(event))
+                    event.update(evidence=str(path))
+                return cli("record",data=event,fail=fail)
+            record("design")
+            (root/"app").write_text("ok")
+            source = json.loads(cli("status",fail=True))["source"]
+            red,green = runtime/"red",runtime/"green"
+            red.write_text(json.dumps(dict(command=["run"],exit=1,output="FAIL test_change broken",source="old")))
+            green.write_text(json.dumps(dict(command=["run"],exit=0,output="\n".join("✓ "+v for v in tests.values()),source=source)))
+            record("tests",evidence=str(green),redOrMutation=str(red),failedCase="change",failure="broken")
+            record("qa",fail=True)
+            self.assertEqual(json.loads(cli("gate","independent",*cmd))["next"],"qa")
+            record("reviewer",fail=True)
+            record("qa",fail=True)
+            record("qa",execution=json.loads(green.read_text()))
+            record("reviewer","evidence_required")
+            self.assertFalse(json.loads(cli("status",fail=True))["passed"])
+            record("reviewer",fail=True)
+            cli("supplement",data={"note":"See full independent log"})
+            self.assertIn("full independent log",cli("bundle"))
+            self.assertIn("reportHash",cli("bundle"))
+            record("reviewer")
+            self.assertTrue(json.loads(cli("status"))["passed"])
+            (suite/"test").write_text("modified")
+            cli("status",fail=True)
+
+    def test_junit(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/"report"
+            for case in ('<testcase name="a"/>','<testcase name="b"><skipped/></testcase>', ''):
+                p.write_text('<testsuite><testcase name="a"/>'+case+'</testsuite>')
+                with self.assertRaises(ValueError):
+                    acceptance.independent_result(p,2)

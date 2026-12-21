@@ -1,5 +1,7 @@
 """Bounded planning and verification for Engineer deliveries."""
 import hashlib
+import xml.etree.ElementTree as ET
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -123,3 +125,60 @@ def verify_red(name, reason, output, filtered):
                 and (reason in line or (filtered and reason in text and re.search(r"\b1 failed\b", text)))):
             return
     raise ValueError("unrelated RED")
+
+
+def verify_exact(cases, output):
+    """Match complete verbose IDs, including each declared parameter value."""
+    rows = []
+    for line in re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines():
+        line = re.sub(r"\s+[\d.]+m?s\s*$", "", line.strip())
+        match = re.fullmatch(r"(✓|✔|PASS|⨯|✗|FAIL|[-↓])\s+(?:it )?(.+)", line)
+        if match:
+            name = match[2].strip()
+            ok = match[1] in ("✓", "✔", "PASS")
+            if not ok:
+                name = re.sub(r"\s+(?:\.\.\. )?(?:skipped|pending|incomplete|failed)$", "", name, flags=re.I)
+            rows.append((name, ok))
+        else:
+            match = re.fullmatch(r"(.+?)\s+(?:\.\.\. )?(ok|PASSED|FAILED|SKIPPED|skipped|ERROR)(?:\s+\[.*\])?", line)
+            if match:
+                rows.append((match[1], match[2] in ("ok", "PASSED")))
+    for name in cases.values():
+        if [ok for case, ok in rows if case == name] != [True]:
+            raise ValueError(f"expected exactly one PASS for {name}")
+    if re.search(r"Ran 0 tests|No tests (found|executed)|(?<!\d)0 passed\b", output):
+        raise ValueError("empty suite")
+
+
+def independent_result(path, count):
+    try:
+        root = ET.parse(path)
+    except ET.ParseError as exc:
+        raise ValueError("invalid JUnit evidence") from exc
+    ids = []
+    for case in root.iter("testcase"):
+        name = case.get("name", "").strip()
+        if (not name or any(case.find(tag) is not None for tag in ("failure","error","skipped"))
+                or case.get("status", "passed") not in ("passed","run","success")):
+            raise ValueError("independent case missing or unsuccessful")
+        ids.append([case.get("classname", case.get("class","")), name])
+    if len(ids) != count or len(set(map(tuple,ids))) != count:
+        raise ValueError("independent suite requires the full distinct PASS count")
+    return dict(ids=sorted(ids), reportHash=digest_file(path))
+
+
+def bundle(state, source):
+    items = []
+    for event in state["events"]:
+        if event["source"] != source or event["stage"] == "usage":
+            continue
+        item = {key:event[key] for key in ("stage","result","digest","suite","finding") if key in event}
+        if event["stage"] == "tests":
+            item["command"] = json.loads(Path(event["evidence"]).read_text())["command"]
+        if event["stage"] == "qa":
+            item["execution"] = event.get("execution", "manual receipt")
+        if event["digest"] in state.get("supplements", {}):
+            item["supplement"] = state["supplements"][event["digest"]]
+        items.append(item)
+    return dict(source=source, cases=state["cases"], evidence=items,
+                gates={k:{field:value for field,value in v.items() if field!="ids"} for k,v in state.get("gateResults",{}).items() if state["checks"][k]==source})

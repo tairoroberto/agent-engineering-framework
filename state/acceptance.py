@@ -169,9 +169,22 @@ def independent_result(path, count, inventory=None):
     return dict(ids=sorted(ids), reportHash=digest_file(path))
 
 
+def active_events(state):
+    # Retain the original design and unresolved blockers, never inherit approvals.
+    boundary = state.get("revalidateFrom", 0)
+    events = state["events"]
+    if not boundary:
+        return events
+    latest = {(e["source"], e["stage"]): i for i, e in enumerate(events)}
+    return [e for i, e in enumerate(events)
+            if i >= boundary or e["stage"] == "design" or e["result"] == "fail"
+            or (e["result"] in ("decision_required", "evidence_required")
+                and latest[e["source"], e["stage"]] == i)]
+
+
 def bundle(state, source):
     items = []
-    for event in state["events"]:
+    for event in active_events(state):
         if event["source"] != source or event["stage"] == "usage":
             continue
         item = {key:event[key] for key in ("stage","result","digest","suite","finding","mutationDigest","mutatedCase") if key in event}
@@ -240,11 +253,11 @@ def snapshot():
 
 
 def handoff(state,source):
-    events = state["events"]
+    events = active_events(state)
     design = next((e for e in events if e["stage"]=="design" and e["result"]=="pass"),{})
     review = next((e for e in reversed(events) if e["stage"]=="reviewer"),{})
     current = snapshot()
-    previous = review.get("snapshot",{})
+    previous = review.get("snapshot",{}) if review in state["events"][state.get("revalidateFrom", 0):] else {}
     full = (previous.get("head") != current["head"]
             or previous.get("localDigest") != current["localDigest"])
     old = previous.get("files",{})
@@ -270,7 +283,7 @@ def writer(state):
 def brief(state, source, role):
     """Keep the original evidence local. Bind the small view to the entire ledger."""
     events = state["events"]
-    last = next((e for e in reversed(events) if e["stage"] == "tests" and e["source"] == source and e["result"] == "pass"), None)
+    last = next((e for e in reversed(active_events(state)) if e["stage"] == "tests" and e["source"] == source and e["result"] == "pass"), None)
     data = dict(role=role, model=state["models"]["qa" if role=="design" else role], source=source,
                 cases=state["cases"], decisions=state["decisions"],
                 findings=summary(state)["findings"])

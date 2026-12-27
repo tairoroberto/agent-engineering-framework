@@ -180,3 +180,39 @@ and full patch available alongside the delta. An unchanged local edit alone
 does not invalidate incremental review. A changed unstaged diff, changed HEAD
 or older snapshot without a local digest requires full review. Gate checks
 remain bound to the entire source. These views do not authorize any commands.
+
+## Persistent checkpoints
+
+Use one isolated worktree per v3 delivery. Review the index for unrelated
+work, credentials and sensitive data. Stage every owned file. After recording
+a revision or failed review, and before a pause, run from the consumer root
+
+    python3 "$E" ID checkpoint
+
+Keep the returned checkpoint digest, base commit and branch in the private
+handoff. Repeat to save another revision. Snapshots live under the repository's
+common Git directory in `agent-kit-checkpoints/ID/<digest>`. They survive
+removal of a linked worktree and are never pushed by Git. Keep the main clone
+on persistent storage. This is local recovery, with no encryption or remote
+backup. Retain only as long as needed.
+
+The snapshot includes the staged binary diff, ledger, receipts, recorded gate
+summaries, frozen suite, ownership and usage. Keep original provider sessions,
+external runners, unsent logs and credentials separately. Unstaged consumer
+configuration is compared by digest only. Use the same sync inputs and versions.
+Other unstaged or untracked files must be staged or moved out first. Ignored
+files and managed installation files are outside the patch.
+
+After a loss, create a fresh linked worktree at the printed commit. Reinstall
+the consumer with the same configuration. Inspect the trusted snapshot and
+gate arguments. In that worktree run
+
+    python3 "$E" ID recover DIGEST
+    python3 "$E" ID status
+
+Recovery never runs stored commands. It requires a matching base and local
+inputs, an empty index diff and no existing ledger for this ID. The frozen
+suite argument now points inside the saved snapshot. Keep that directory
+intact. Reuse the design and original RED when valid. Capture GREEN again,
+repeat every gate and obtain new independent verdicts. Open decisions, failed
+revisions and consumption still count. Use the normal writer transfer if needed.

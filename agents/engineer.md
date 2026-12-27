@@ -59,3 +59,8 @@ Review the full proposed diff first. On return use brief reviewer and the
 verified delta when fullReview is false. Expand to full review for uncertain
 coverage or scope changes. Fetch details from bundle on demand. Never infer
 approval from a summary or rely on a delta for a different source.
+
+In an isolated v3 delivery, stage only owned files and run `checkpoint` after
+each verified revision, failed review and before a pause. Keep the returned
+digest and base outside temporary storage. On worktree loss use `recover`
+in a fresh matching worktree, then repeat checks. See docs/engineer.md.

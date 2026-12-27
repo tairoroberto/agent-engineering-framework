@@ -11,9 +11,9 @@ import sys
 import tempfile
 
 if __package__:
-    from . import acceptance, engineer_runtime
+    from . import acceptance, checkpoints, engineer_runtime
 else:
-    import acceptance, engineer_runtime
+    import acceptance, checkpoints, engineer_runtime
 
 LEVELS = ("low", "medium", "high", "critical")
 BUDGETS = (30000, 150000, 650000, 1000000)
@@ -77,7 +77,8 @@ def plan(data, source):
 def status(state, source):
     events = state["events"]
     total = sum(e["tokens"] for e in events)
-    current = {e["stage"]: e for e in events if e["source"] == source}
+    active = acceptance.active_events(state)
+    current = {e["stage"]: e for e in active if e["source"] == source}
     required = ["tests"] + [r for r in state["models"] if r != "engineer"]
     pending = [r for r in required if current.get(r, {}).get("result") != "pass"]
     if state.get("version") == 3 and "qa" in pending and "reviewer" in pending:
@@ -87,7 +88,7 @@ def status(state, source):
         pending.insert(0, "design")
     extra = {}
     if state.get("version", 1) >= 2:
-        for e in events:
+        for e in active:
             if e["result"] != "pass" or (e["source"] != source and e["stage"] != "design"):
                 continue
             try:
@@ -202,6 +203,8 @@ def record(state, event, source):
                 red = json.loads(Path(field(event, "redOrMutation")).read_text())
                 require(red["exit"] != 0 and red["output"].strip() and red["command"], "missing RED")
                 green = json.loads(evidence.read_text())
+                if "recoveredFrom" in state:
+                    require(green.get("checkpoint") == state["recoveredFrom"], "capture GREEN after recovery")
                 require(green["source"] == source and green["exit"] == 0 and green["output"].strip()
                         and (green["command"] == red["command"] or (state.get("version", 1) >= 2 and
                              red["command"] == green["command"] + ["--filter", state["cases"][field(event, "failedCase")]])),
@@ -259,7 +262,7 @@ def record(state, event, source):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("feature")
-    parser.add_argument("action", choices=("start","brief","resume","report","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
+    parser.add_argument("action", choices=("checkpoint", "recover", "start","brief","resume","report","handoff", "supplement", "bundle", "plan", "record", "status", "capture", "gate", "prepare", "ingest", "learn"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.feature), "invalid feature")
@@ -274,16 +277,27 @@ def main():
 
 def execute(args, path):
     source = fingerprint()
+    if args.action == "checkpoint":
+        print(json.dumps(checkpoints.save(args.feature, json.loads(path.read_text()), source, fingerprint)))
+        return
+    if args.action == "recover":
+        checkpoints.recover(args.feature, args.command, path, fingerprint)
+        source = fingerprint()
     if args.action == "capture":
+        state = {}
         if path.is_file():
-            before = status(json.loads(path.read_text()), source)
+            state = json.loads(path.read_text())
+            before = status(state, source)
             require(not before["stop"] and "design" not in before["pending"]
                     and not any(s.startswith("stale:") for s in before["pending"]), "blocked")
         require(args.command, "test command required")
         run = subprocess.run(args.command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         require(source == fingerprint(), "test command changed source")
-        print(json.dumps(dict(command=args.command, source=source, exit=run.returncode,
-                              output=run.stdout.decode(errors="replace"))))
+        capture = dict(command=args.command, source=source, exit=run.returncode,
+                       output=run.stdout.decode(errors="replace"))
+        if "recoveredFrom" in state:
+            capture["checkpoint"] = state["recoveredFrom"]
+        print(json.dumps(capture))
         sys.exit(run.returncode)
     if args.action in ("plan", "prepare", "start"):
         data = json.load(sys.stdin)

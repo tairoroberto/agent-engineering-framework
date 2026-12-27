@@ -105,4 +105,6 @@ Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache 
 - [x] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
 - [ ] C3 — Validar em consumidor temporário, repetir login em branch e PR separados e medir até o PR.
 - [x] C3a — Transferir a autoria após interrupção, validar os 112 casos assinados e repetir QA. Na primeira tentativa foram 88/112. A revisão incremental identificou três arquivos alterados. Foram 483.712 tokens sem cache por mensagem até a segunda revisão, sem incluir a supervisão.
+- [x] C3c — Recuperar os arquivos e reproduzir a bateria assinada original em outro worktree persistente. Resultado de 112/112 com 750 asserções antes da correção.
+- [x] C3d — Checkpoints locais, recuperação testada após perda do worktree, preservação do consumo e revalidação obrigatória. Seis cenários dedicados e 547 testes aprovados no framework.
 - [ ] C3b — Garantir rollback quando a montagem do perfil falhar, provar com injeção de falha e repetir os controles independentes antes da publicação.

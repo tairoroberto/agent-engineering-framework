@@ -110,3 +110,10 @@ Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache 
 - [x] C3b — Duas falhas injetadas após a emissão da sessão reproduziram persistência parcial na criação e no vínculo. Ambas passaram após a correção. QA e revisão aprovaram a mesma versão. Suítes locais com 5.859 aprovações e 39 casos ignorados. Bateria assinada com 112/112 e original com 105/112.
 - [x] C3e — Restaurar o checkpoint real em outro worktree e confirmar patch idêntico, consumo preservado e revalidação obrigatória.
 - [ ] C3f — Investigar a divergência de medição. As 178 mensagens somaram 634.129 tokens sem cache, 19,8% acima da versão 3. Os acumuladores de sessão somaram 670.116, excedendo o limite de 650.000. A última revisão explica 27.392 dos 35.987 tokens de diferença. Manter a parada registrada.
+
+## Engineer 3.1 — ensaio contínuo de 27/12/2026
+
+- [x] C3g — Repetir da mesma base em um novo worktree persistente com checkpoints. A base passou em 61/112 casos assinados. Primeira implementação com 89/112 em ambas as variantes, contra 88/112 na execução interrompida e 93/112 na versão 3. Os testes do autor passaram em 6/22 na primeira tentativa. As 16 falhas tinham origem no mesmo auxiliar de teste.
+- [x] C3h — Corrigir falhas de arquitetura e autenticação encontradas pelos testes locais. Após Rector e Pint, 2.805 testes unitários e 3.068 de funcionalidades passaram, com 39 ignorados. Os 40 testes focados estão incluídos nesse total. A bateria assinada detectou 20 falhas restantes.
+- [x] C3i — Registrar o ponto anterior à divulgação de diagnósticos da bateria externa. Foram 299.302 tokens sem cache por mensagem, 301.413 na soma das sessões e 7.442.235 em cache. Medição parcial, sem revisão final ou PR. O orçamento deste ensaio é de 800 mil com referência em 650 mil.
+- [ ] C3j — Resolver as divergências externas, revalidar e obter QA e revisão independentes antes do PR.

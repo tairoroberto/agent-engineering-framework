@@ -44,21 +44,10 @@ class AgentKitTest(unittest.TestCase):
             agent_kit.parse_manifest(root)
             self.assertEqual("PROJECT_OVERRIDE_FIXTURE", agent_kit.activity_runtime.routing.load_policy()["routingStage"])
 
-    def test_framework_validator_requires_exact_jev_section(self) -> None:
-        template = (FRAMEWORK / "templates" / "agent-framework.toml").read_text(encoding="utf-8")
-        self.assertEqual([], validate_framework.validate_jev_template(template))
-        for mutation in (
-            template.replace("timeout = 10.0", "timeout = 10.0\nunknown = true"),
-            template.replace(
-                '[decision.jev]\nendpoint = "https://api.typesafe.ai/v1/systemone"',
-                '[decision.jev]',
-            ).replace(
-                "[decision.policy]\n",
-                '[decision.policy]\nendpoint = "https://api.typesafe.ai/v1/systemone"\n',
-            ),
-            template.replace("model = \"jev-latest\"", "model = \"wrong\""),
-        ):
-            self.assertTrue(validate_framework.validate_jev_template(mutation))
+    def test_new_template_omits_retired_decision_plane(self):
+        data = agent_kit.load_toml(FRAMEWORK / "templates/agent-framework.toml")
+        self.assertNotIn("decision", data)
+        self.assertFalse({"orchestration", "caveman", "project", "verification"} & data.keys())
 
     def test_init_and_sync_are_network_free_without_typesafe_key(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -105,7 +94,7 @@ class AgentKitTest(unittest.TestCase):
             agent_kit.parse_flat_toml_text(text, "fixture"),
         )
 
-    def test_fallback_toml_parser_handles_decision_defaults_and_rejects_special_floats(self) -> None:
+    def test_fallback_toml_parser_handles_numeric_values_and_rejects_special_floats(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "config.toml"
             path.write_text(
@@ -126,7 +115,7 @@ class AgentKitTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     agent_kit.load_flat_toml(path)
 
-    def test_fallback_parser_supports_full_decision_template_init(self) -> None:
+    def test_fallback_parser_supports_minimal_template_init(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
             root.mkdir()
@@ -136,8 +125,8 @@ class AgentKitTest(unittest.TestCase):
                 result = self.run_cli(root, "init", "--profile", "generic", "--harness", "opencode")
                 self.assertIn("INIT:", result.stdout)
                 parsed = agent_kit.load_flat_toml(root / ".agent-framework.toml")
-                self.assertEqual(0.7, parsed["decision"]["policy"]["minimum_confidence"])
-                self.assertEqual(16384, parsed["decision"]["context"]["max_bytes"])
+                self.assertNotIn("decision", parsed)
+                self.assertFalse({"orchestration", "caveman", "project", "verification"} & parsed.keys())
             finally:
                 agent_kit.tomllib = original
 
@@ -464,6 +453,29 @@ class AgentKitTest(unittest.TestCase):
 
             self.assertEqual(before, {path: path.read_bytes() for path in paths})
 
+    def test_first_sync_is_idempotent_with_or_without_project_rules(self) -> None:
+        block = agent_kit.managed_block()
+        for original in (None, "", " \n\t\n", "# Project rules\n\nKeep this.\n"):
+            with self.subTest(original=original), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw)
+                path = root / "AGENTS.md"
+                if original is not None:
+                    path.write_text(original, encoding="utf-8")
+                self.assertTrue(agent_kit.sync_agents(root, backup=False))
+                before = path.read_bytes()
+                self.assertFalse(agent_kit.sync_agents(root, backup=False))
+                self.assertEqual(before, path.read_bytes())
+                expected_prefix = (original.rstrip() + "\n\n") if original and original.strip() else ""
+                self.assertEqual((expected_prefix + block + "\n").encode("utf-8"), before)
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "AGENTS.md"
+            existing = "# Project rules\n\n" + block + "\n\n# Local suffix\nKeep this.\n"
+            path.write_text(existing, encoding="utf-8")
+            self.assertFalse(agent_kit.sync_agents(root, backup=False))
+            self.assertEqual(existing, path.read_text(encoding="utf-8"))
+
     def test_init_doctor_and_double_sync_preserve_project_content(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
@@ -593,7 +605,7 @@ class AgentKitTest(unittest.TestCase):
             self.run_cli(root, "sync")
             self.assertEqual(old.read_bytes(), generated)
 
-    def test_sync_delivers_jev_runtime_and_docs_without_touching_manifest_or_credentials(self) -> None:
+    def test_sync_delivers_managed_runtime_and_docs_without_touching_manifest_or_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
             root.mkdir()
@@ -626,7 +638,7 @@ class AgentKitTest(unittest.TestCase):
             env = self.sanitized_env(str(guard))
             self.run_cli(root, "sync", env=env)
             first = {path.relative_to(managed): path.read_bytes() for path in managed.rglob("*") if path.is_file()}
-            self.assertIn("JevDecisionProvider", (managed / "state/decision_jev.py").read_text(encoding="utf-8"))
+            self.assertFalse((managed / "state/decision_jev.py").exists())
             consumer_docs = managed / "docs/model-routing-and-installation.md"
             self.assertTrue(consumer_docs.is_file())
             self.assertIn("agent-kit sync", consumer_docs.read_text(encoding="utf-8"))
@@ -640,230 +652,78 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(before_manifest, manifest.read_bytes())
 
-    # --- sync --update-manifest -------------------------------------------------
-
-    MINIMAL_MANIFEST = (
-        'framework_version = "1"\n'
-        'profile = "generic"\n'
-        'harnesses = ["opencode"]\n'
-    )
-
-    def decision_manifest(self, root: Path, body: str) -> Path:
-        """Write a project manifest with a deliberately incomplete decision plane."""
-        manifest = root / ".agent-framework.toml"
-        manifest.write_text(self.MINIMAL_MANIFEST + body, encoding="utf-8")
-        return manifest
-
-    def test_update_manifest_fills_missing_decision_tables_and_preserves_project_content(self) -> None:
+    # Manifest renewal is automatic, with no experimental provider execution.
+    def test_sync_rebuilds_manifest_preserving_model_permissions_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / "consumer"
             root.mkdir()
-            manifest = self.decision_manifest(
-                root,
-                "\n# project-owned routing note\n"
-                "[decision]\n"
-                "enabled = false\n"
-                'mode = "shadow"\n'
-                'providers = ["jev", "deterministic-safe"] # keep Jev for later\n'
-                "\n[decision.policy]\n"
-                "minimum_confidence = 0.95\n",
-            )
-
-            result = self.run_cli(root, "sync", "--update-manifest")
-
-            self.assertIn("MANIFEST: updated", result.stdout)
-            self.assertIn("SYNC:", result.stdout)
-            text = manifest.read_text(encoding="utf-8")
-            self.assertIn("# project-owned routing note", text)
-            self.assertIn('providers = ["jev", "deterministic-safe"] # keep Jev for later', text)
-            self.assertIn("minimum_confidence = 0.95", text)
-            self.assertIn("[decision.jev]", text)
-            self.assertIn("[decision.context]", text)
-            self.assertIn("audit_path = ", text)
-            self.assertIn("max_bytes = 16384", text)
-            self.assertIn('endpoint = "https://api.typesafe.ai/v1/systemone"', text)
-            data = agent_kit.parse_toml_text(text, ".agent-framework.toml")
-            self.assertEqual(0.95, data["decision"]["policy"]["minimum_confidence"])
-            self.assertEqual(10.0, data["decision"]["jev"]["timeout"])
-            self.assertLess(
-                text.index("[decision]"), text.index("[decision.jev]"),
-                "existing sections keep their relative order",
-            )
-            self.assertIn("[decision.jev]", text)
-
-    def test_update_manifest_never_enables_decision_or_adds_credentials(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw) / "consumer"
-            root.mkdir()
-            manifest = self.decision_manifest(root, "\n[decision]\nmode = \"shadow\"\n")
-
-            self.run_cli(root, "sync", "--update-manifest")
-
-            text = manifest.read_text(encoding="utf-8")
-            data = agent_kit.parse_toml_text(text, ".agent-framework.toml")
-            self.assertIs(False, data["decision"]["enabled"])
-            self.assertEqual(["deterministic-safe"], data["decision"]["providers"])
-            for forbidden in ("api_key", "apikey", "token", "secret", "password", "Bearer"):
-                self.assertNotIn(forbidden, text)
-            self.assertNotIn("TYPESAFE_API_KEY", text)
-            self.assertFalse((root / ".env").exists())
-
-    def test_update_manifest_is_byte_idempotent_and_backs_up_exactly_once(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw) / "consumer"
-            root.mkdir()
-            manifest = self.decision_manifest(root, "")
+            self.run_cli(root, "init", "--profile", "generic", "--harness", "opencode")
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text(manifest.read_text() +
+                '\n[decision]\nenabled = true\nproviders = ["jev"]\n'
+                '\n[decision.jev]\nendpoint = "https://invalid.example"\n'
+                '\n[review_pairs]\n"opencode/a" = ["opencode/b"]\n'
+                '\n[provider]\nallowed = ["openai"]\nstrict = true\n')
             original = manifest.read_bytes()
-
-            self.assertIn("MANIFEST: updated", self.run_cli(root, "sync", "--update-manifest").stdout)
-            merged = manifest.read_bytes()
-            backup = root / ".agent-managed/backups/agent-framework.toml.before-update-manifest"
+            expected = agent_kit.load_toml(manifest)
+            del expected["decision"]
+            self.assertIn("MANIFEST: updated", self.run_cli(root, "sync").stdout)
+            rebuilt = agent_kit.load_toml(manifest)
+            self.assertEqual(expected, rebuilt)
+            backup = root / ".agent-managed/backups/agent-framework.toml.before-renewal"
+            self.assertEqual(original, backup.read_bytes())
+            first = manifest.read_bytes()
+            self.assertIn("MANIFEST: unchanged", self.run_cli(root, "sync").stdout)
+            self.assertEqual(first, manifest.read_bytes())
             self.assertEqual(original, backup.read_bytes())
 
-            self.assertIn("MANIFEST: unchanged", self.run_cli(root, "sync", "--update-manifest").stdout)
-            self.assertEqual(merged, manifest.read_bytes())
-            self.assertEqual(original, backup.read_bytes(), "backup is written once and never rewritten")
-
-    def test_update_manifest_preserves_custom_values_comments_order_and_crlf(self) -> None:
+    def test_sync_removes_unused_template_defaults_preserving_real_settings(self):
         with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw) / "consumer"
-            root.mkdir()
+            root = Path(raw)
+            self.run_cli(root, "init", "--profile", "generic", "--harness", "opencode")
             manifest = root / ".agent-framework.toml"
-            body = (
-                "\r\n# leading project comment\r\n"
-                "[decision]\r\n"
-                "enabled = true\r\n"
-                'mode = "observe"\r\n'
-                "\r\n# policy is owned by this project\r\n"
-                "[decision.policy]\r\n"
-                "minimum_confidence = 0.42\r\n"
-                "\r\n# unrelated content stays put\r\n"
-                "[project.rules]\r\n"
-                'owner = "platform"\r\n'
-            )
-            manifest.write_bytes(
-                self.MINIMAL_MANIFEST.replace("\n", "\r\n").encode("utf-8") + body.encode("utf-8")
-            )
-
-            self.assertTrue(agent_kit.update_manifest(root))
-            self.assertFalse(agent_kit.update_manifest(root), "second run is a no-op")
-
-            raw_text = manifest.read_bytes().decode("utf-8")
-            self.assertEqual(0, len(re.findall(r"(?<!\r)\n", raw_text)), "every newline stays CRLF")
-            self.assertNotIn("\r\r", raw_text)
-            self.assertEqual(raw_text.count("\r\n"), raw_text.count("\n"))
-            self.assertIn("# leading project comment\r\n", raw_text)
-            self.assertIn("# policy is owned by this project\r\n", raw_text)
-            self.assertIn("# unrelated content stays put\r\n", raw_text)
-            self.assertIn("enabled = true\r\n", raw_text, "an explicitly enabled project stays enabled")
-            self.assertIn("minimum_confidence = 0.42\r\n", raw_text)
-            self.assertIn('owner = "platform"', raw_text)
-            self.assertLess(raw_text.index("[decision]"), raw_text.index("[decision.policy]"))
-            self.assertLess(raw_text.index("[decision.policy]"), raw_text.index("[project.rules]"))
-            data = agent_kit.parse_toml_text(raw_text, ".agent-framework.toml")
-            self.assertIs(True, data["decision"]["enabled"])
-            self.assertEqual("platform", data["project"]["rules"]["owner"])
-
-    def test_update_manifest_rejects_malformed_and_incompatible_targets_before_managed_writes(self) -> None:
-        cases = {
-            "duplicate section": "\n[decision]\nenabled = false\n[decision]\n",
-            "duplicate key": "\n[decision]\nenabled = false\nenabled = true\n",
-            "incompatible value type": "\n[decision]\nenabled = \"yes\"\n",
-            "non-canonical key": "\n[decision.policy]\nminimum_confidence = 0.7\nfoo = 1\n",
-            "value instead of table": '\ndecision = "on"\n',
-            "malformed toml": "\n[decision\n",
-        }
-        for label, body in cases.items():
-            with self.subTest(case=label), tempfile.TemporaryDirectory() as raw:
-                root = Path(raw) / "consumer"
-                root.mkdir()
-                manifest = self.decision_manifest(root, body)
-                before = manifest.read_bytes()
-
-                result = self.run_cli(root, "sync", "--update-manifest", check=False)
-
-                self.assertNotEqual(0, result.returncode, label)
-                self.assertNotIn("SYNC:", result.stdout, label)
-                self.assertEqual(before, manifest.read_bytes(), label)
-                self.assertFalse(
-                    (root / ".agent-managed/agent-engineering-framework").exists(), label
-                )
-                self.assertFalse(
-                    (root / ".agent-managed/backups/agent-framework.toml.before-update-manifest").exists(),
-                    label,
-                )
-
-    def test_plain_sync_leaves_manifest_untouched_and_reports_unchanged(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            root = Path(raw) / "consumer"
-            root.mkdir()
-            manifest = self.decision_manifest(root, '\n[provider]\nallowed = ["opencode"]\n')
-            # Settle the manifest first: sync may pin orchestrator_model once.
-            self.run_cli(root, "sync")
+            text = manifest.read_text()
+            # Old manifests had four configuration placeholders without runtime readers.
+            text = ('orchestration = true\ncaveman = true\n' + text +
+                    '\n[project]\nrules = "AGENTS.md"\n[verification]\ntests = true\nanalyze = true\n')
+            manifest.write_text(text.replace('ai_memory = true', 'ai_memory = false'))
+            original = manifest.read_bytes()
+            expected = agent_kit.load_toml(manifest)
+            for name in ("orchestration", "caveman", "project", "verification"):
+                del expected[name]
+            self.assertIn("MANIFEST: updated", self.run_cli(root, "sync").stdout)
+            self.assertEqual(expected, agent_kit.load_toml(manifest))
+            self.assertEqual(original, (root / ".agent-managed/backups/agent-framework.toml.before-renewal").read_bytes())
             before = manifest.read_bytes()
-            self.assertNotIn("[decision]", before.decode("utf-8"))
-
-            first = self.run_cli(root, "sync")
-            self.assertIn("MANIFEST: unchanged", first.stdout)
-            self.assertIn("SYNC:", first.stdout)
-            self.assertEqual(before, manifest.read_bytes())
-            self.assertFalse(
-                (root / ".agent-managed/backups/agent-framework.toml.before-update-manifest").exists(),
-                "a plain sync must not create an update-manifest backup",
-            )
-
-            # The flag, not the sync itself, is what fills the manifest.
-            self.assertIn("MANIFEST: updated", self.run_cli(root, "sync", "--update-manifest").stdout)
-            self.assertIn("[decision.jev]", manifest.read_text(encoding="utf-8"))
             self.assertIn("MANIFEST: unchanged", self.run_cli(root, "sync").stdout)
+            self.assertEqual(before, manifest.read_bytes())
 
-    def test_update_manifest_does_not_read_network_or_credential_environment(self) -> None:
-        # The merge path itself must stay free of network and credential reads.
-        for name in (
-            "update_manifest", "merge_manifest_decisions", "canonical_manifest_decisions",
-            "check_manifest_decision_structure", "validate_manifest_decisions",
-            "parse_toml_text", "write_bytes_atomic",
-        ):
-            source = inspect.getsource(getattr(agent_kit, name))
-            self.assertNotIn("environ", source, name)
-            self.assertNotIn("urllib", source, name)
-            self.assertNotIn("socket", source, name)
-            self.assertNotIn("TYPESAFE", source, name)
+    def test_manifest_rebuild_preserves_other_semantic_values(self):
+        original = ('profile = "generic"\nframework_version = "1"\n'
+                    'harnesses = ["opencode"]\nai_memory = false\ncaveman = false\n'
+                    '[project]\nrules = "custom.md"\n'
+                    '[verification]\ntests = false\nanalyze = true\n'
+                    '[decision.context]\nmax_bytes = 16384\n'
+                    '[engineer.models]\nengineer = "opencode/a"\nreviewer = "opencode/b"\nqa = "opencode/c"\n'
+                    '[model_metadata."opencode/a"]\nreviewCapability = "low"\n'
+                    '[provider]\nallowed = ["opencode"]\nstrict = true\n')
+        if agent_kit.tomllib is None:
+            self.skipTest("quoted TOML tables require stdlib tomllib")
+        expected = agent_kit.parse_toml_text(original, "fixture")
+        del expected["decision"]
+        rebuilt = agent_kit.rebuild_manifest(original)
+        self.assertEqual(expected, agent_kit.parse_toml_text(rebuilt, "fixture"))
+        self.assertEqual(rebuilt, agent_kit.rebuild_manifest(rebuilt))
 
+    def test_invalid_manifest_fails_before_managed_writes(self):
         with tempfile.TemporaryDirectory() as raw:
-            base = Path(raw)
-            root = base / "consumer"
-            root.mkdir()
-            self.decision_manifest(root, "\n[decision]\nenabled = false\n")
-            guard = base / "network-guard"
-            guard.mkdir()
-            (guard / "sitecustomize.py").write_text(
-                "import socket\n"
-                "def blocked(*args, **kwargs): raise AssertionError('network access')\n"
-                "socket.getaddrinfo = blocked\n"
-                "socket.create_connection = blocked\n"
-                "socket.socket.connect = blocked\n"
-                "import urllib.request\n"
-                "urllib.request.urlopen = blocked\n"
-                "urllib.request.build_opener = blocked\n"
-                "urllib.request.OpenerDirector.open = blocked\n",
-                encoding="utf-8",
-            )
-            sentinel = "jev-secret-sentinel"
-            env = {**self.sanitized_env(str(guard)), "TYPESAFE_API_KEY": sentinel}
-
-            result = self.run_cli(root, "sync", "--update-manifest", env=env)
-
-            self.assertIn("MANIFEST: updated", result.stdout)
-            data = agent_kit.parse_toml_text(
-                (root / ".agent-framework.toml").read_text(encoding="utf-8"), "manifest"
-            )
-            self.assertEqual(10.0, data["decision"]["jev"]["timeout"])
-            self.assertNotIn(
-                sentinel,
-                b"".join(path.read_bytes() for path in root.rglob("*") if path.is_file() and "__pycache__" not in path.parts).decode("utf-8", "replace"),
-                "the merge never copies a credential into project files",
-            )
+            root = Path(raw)
+            manifest = root / ".agent-framework.toml"
+            manifest.write_text('profile = "generic"\nframework_version = "1"\nharnesses = ["opencode"]\n[decision\n')
+            before = manifest.read_bytes()
+            self.assertNotEqual(0, self.run_cli(root, "sync", check=False).returncode)
+            self.assertEqual(before, manifest.read_bytes())
+            self.assertFalse((root / agent_kit.MANAGED_REL).exists())
 
     def sanitized_env(self, pythonpath: str) -> dict[str, str]:
         env: dict[str, str] = {}
@@ -1808,6 +1668,63 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual(data_before, (home / "Library" / "Application Support" / "ai-memory" / "config.toml").read_bytes())
             self.assertEqual(caveman_before, (home / ".agents" / "skills" / "caveman" / "SKILL.md").read_bytes())
             self.assertEqual(tlc_before, (home / ".agents" / "skills" / "tlc-spec-driven" / ".skill-meta.json").read_bytes())
+
+    def test_env_with_memory_disabled_keeps_copilot_project_free_of_memory(self):
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            root, home, fake_bin = (base / name for name in ("consumer", "home", "bin"))
+            for path in (root, home, fake_bin):
+                path.mkdir()
+            self.prepare_healthy_env(root, home, fake_bin)
+            (fake_bin / "ai-memory").unlink()
+            shutil.rmtree(home / "Library")
+            shutil.rmtree(home / ".codex")
+            shutil.rmtree(home / ".config" / "opencode")
+            shutil.rmtree(root / ".vscode")
+            self.write_fake_executable(fake_bin, "curl", 'echo unexpected >> "$HOME/curl-called"; exit 1\n')
+            (fake_bin / "opencode").write_text(
+                '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.18.16; '
+                'elif [ "$1" = "models" ]; then printf "%s\\n" github-copilot/gpt-4o github-copilot/claude-opus-4.1 github-copilot/claude-sonnet-4.5 github-copilot/gpt-4.1-mini; else exit 1; fi\n'
+            )
+            (root / ".agent-framework.toml").write_text(
+                'framework_version = "1"\nprofile = "generic"\nharnesses = ["opencode"]\nai_memory = false\n'
+                '[provider]\ndefault = "copilot"\nallowed = ["copilot"]\nstrict = true\n'
+            )
+            env = {**os.environ, "HOME": str(home), "PATH": f"{fake_bin}:/usr/bin:/bin",
+                   "AGENT_KIT_OPENCODE_MODELS": "github-copilot/gpt-4o,github-copilot/claude-opus-4.1,github-copilot/claude-sonnet-4.5,github-copilot/gpt-4.1-mini"}
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(root, "init", "--discover-models", env=env).stdout)
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(root, "sync", env=env).stdout)
+            self.assertFalse((root / ".ai-memory.toml").exists())
+            check = self.run_cli(root, "env", "--check", "--json", env=env, check=False)
+            report = json.loads(check.stdout)
+            self.assertTrue(report["project"]["healthy"])
+            self.assertTrue(report["healthy"])
+            self.assertFalse(report["aiMemoryEnabled"])
+            self.assertNotIn("ai-memory", [item["id"] for item in report["requirements"]])
+            repaired = self.run_cli(root, "env", "--yes", env=env)
+            self.assertIn("AI_MEMORY: disabled", repaired.stdout)
+            self.assertIn("ENVIRONMENT: READY", repaired.stdout)
+            self.assertFalse((home / "curl-called").exists())
+            self.assertFalse((home / "Applications").exists())
+            self.assertFalse((home / ".config" / "opencode" / "plugins" / "ai-memory.ts").exists())
+            self.assertFalse((root / ".ai-memory.toml").exists())
+
+    def test_env_invalid_manifest_stops_before_machine_probes_or_repairs(self):
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            root, home, fake_bin = (base / name for name in ("consumer", "home", "bin"))
+            for path in (root, home, fake_bin):
+                path.mkdir()
+            for command in ("node", "npm", "npx", "curl", "ai-memory"):
+                self.write_fake_executable(fake_bin, command, 'echo unexpected >> "$HOME/probe-called"; exit 1\n')
+            (root / ".agent-framework.toml").write_text(
+                'framework_version = "1"\nprofile = "generic"\nharnesses = ["opencode"]\nai_memory = "false"\n'
+            )
+            env = {**os.environ, "HOME": str(home), "PATH": f"{fake_bin}:/usr/bin:/bin"}
+            result = self.run_cli(root, "env", "--yes", env=env, check=False)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("manifest ai_memory must be boolean", result.stderr)
+            self.assertFalse((home / "probe-called").exists())
 
     def test_env_decline_and_json_yes_conflict_do_not_change_the_machine(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

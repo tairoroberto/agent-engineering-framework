@@ -129,7 +129,14 @@ Depois reinicie a sessão do Codex para carregar os prompts globais.
 
 Use este diagnóstico antes de atribuir um problema ao projeto. Ele verifica
 Node.js, npm, npx, ai-memory, Caveman, TLC Spec-Driven e as integrações dos
-harnesses encontradas no PATH:
+harnesses encontradas no PATH. Se o manifest do projeto declara `ai_memory = false`,
+`env` não diagnostica, instala, inicializa ou configura ai-memory; os demais
+pré-requisitos continuam sendo verificados. Isso não desativa plugins/MCP
+instalados separadamente no harness. Em ambiente corporativo, confirme que a
+configuração efetiva não os carrega; use AGENTS.md, ADRs, documentação e estado
+portátil do projeto. A memória nativa da sessão não substitui conhecimento
+persistente entre sessões. Um manifest inválido bloqueia a operação antes das
+sondagens/reparos.
 
 ```bash
 agent-kit env --check
@@ -250,43 +257,9 @@ agent-kit sync --replace-managed
 
 O conteúdo substituído recebe backup em `.agent-managed/backups/`.
 
-### `sync --update-manifest`: completar um manifesto antigo
+### Renovação do manifesto
 
-O `sync` puro nunca edita `.agent-framework.toml`. Se o projeto foi criado antes
-do Decision Plane, a opção abaixo preenche o que falta:
-
-```bash
-agent-kit sync --update-manifest
-```
-
-O comportamento é aditivo e por seção:
-
-- Preenche apenas chaves e tabelas ausentes de `[decision]`, `[decision.jev]`,
-  `[decision.policy]` e `[decision.context]`, usando o template do framework.
-- Preserva byte a byte valores, comentários, ordem das chaves, seções não
-  relacionadas e o estilo de quebra de linha do arquivo (LF ou CRLF).
-- Nunca ativa o Jev: um `enabled` ausente é sempre gravado como `false`, um
-  `enabled = true` existente é preservado, e nenhuma credencial é lida ou escrita.
-- Recusa, antes de qualquer escrita gerenciada, seção `[decision*]` duplicada,
-  chave duplicada, chave não canônica dentro de uma seção gerenciada, tipo de
-  valor incompatível, valor no lugar de tabela e TOML malformado. Nesse caso o
-  `sync` inteiro aborta sem tocar no manifesto nem nos assets gerenciados.
-- Quando há mudança, grava um backup único e exato em
-  `.agent-managed/backups/agent-framework.toml.before-update-manifest`, escreve de
-  forma atômica, revalida o resultado e imprime `MANIFEST: updated` ou
-  `MANIFEST: unchanged`, seguindo com o sync normal.
-- Repetir o comando não muda mais nada.
-
-A ativação continua sendo manual. Depois do preenchimento, edite o manifesto:
-
-```toml
-[decision]
-enabled = true
-providers = ["jev", "deterministic-safe"]
-```
-
-e exporte `TYPESAFE_API_KEY` no ambiente. Detalhes em
-[docs/model-routing-and-installation.md](model-routing-and-installation.md).
+O `agent-kit sync` remove a configuração aposentada do Decision Plane automaticamente. O manifesto é recriado somente quando necessário, com backup anterior e preservação dos demais valores autorizados. Uma segunda sincronização não altera o arquivo. Nenhuma configuração de provider, pares de revisão ou regra local é ampliada.
 
 ## 5. Projeto existente: reinstalação com `init --force`
 
@@ -938,7 +911,7 @@ alterar manifesto, agentes, regras, política ou catálogo, invalida o contrato
    O histórico sem contadores continua incompleto. Confira amostras, cache
    e preço antes de comparar com os [ensaios sintéticos](consumo-pareado.md).
 4. No OpenCode, siga [a configuração por versão](execution-automation.md#p27-native-opencode-checks).
-   O plugin V2 exige adesão explícita. Jev permanece opcional e em observação.
+   O plugin V2 exige adesão explícita. O Decision Plane foi retirado.
 5. Execute uma tarefa pequena e uma revisada, interrompa e retome uma etapa
    e confira recibos, decisões e pendências. Se houver conflito, preserve os
    arquivos locais e siga a [recuperação](execution-reliability.md#concurrent-sync-edits).

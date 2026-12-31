@@ -101,8 +101,7 @@ efeito do modelo e da CLI e não justificam trocar o provedor padrão.
 
 Em 19/12/2026, as três primeiras consultas caíram em `deterministic-safe`.
 O Jev 1.14.0 retornava HTTP 200 com o campo `choice` e números arredondados.
-O [adaptador](../state/decision_jev.py) agora aceita esse formato e preserva
-as verificações do anterior. [Testes do contrato](../tests/test_decision_jev.py).
+O adaptador foi corrigido naquele experimento para aceitar o formato e preservar as verificações. O Decision Plane foi posteriormente retirado; esta seção permanece como registro histórico.
 
 Após a correção, o Jev analisou o caso 1 dos três portes em modo shadow.
 A rota antes e depois da consulta permaneceu idêntica. Cada linha representa

@@ -98,26 +98,3 @@ Os 31 itens acima pertencem à rodada 1.9.0. Evidência em [testes do Engineer](
 - [x] Medir até o PR em rascunho. Foram 529.133 tokens sem cache nas 88 mensagens do OpenCode (+20,0% sobre a versão 2) e 7.553.580 em cache (−31,4%). Supervisão separada de 153.012, incluindo a pausa, retomada e outros trabalhos da comparação. A chamada inicial do autor após a pausa teve 125.627 tokens de entrada sem cache.
 
 Metas ainda não atingidas — 95% de acerto inicial e 280 mil tokens sem cache no OpenCode. Investigar retomada do autor após perda de cache e revisão completa causada por arquivos locais fora do índice. Manter as verificações independentes.
-
-## Engineer 3.1 — gestão de contexto
-
-- [x] C1 — Retomada do Engineer com passagem explícita de autoria e consumo acumulado.
-- [x] C2 — Contexto por papel, QA focado e revisão incremental com proteção de mudanças no índice.
-- [x] C3 — Validar em consumidor temporário, repetir login em branch e PR separados e medir até o PR.
-- [x] C3a — Transferir a autoria após interrupção, validar os 112 casos assinados e repetir QA. Na primeira tentativa foram 88/112. A revisão incremental identificou três arquivos alterados. Foram 483.712 tokens sem cache por mensagem até a segunda revisão, sem incluir a supervisão.
-- [x] C3c — Recuperar os arquivos e reproduzir a bateria assinada original em outro worktree persistente. Resultado de 112/112 com 750 asserções antes da correção.
-- [x] C3d — Checkpoints locais, recuperação testada após perda do worktree, preservação do consumo e revalidação obrigatória. Seis cenários dedicados e 547 testes aprovados no framework.
-- [x] C3b — Duas falhas injetadas após a emissão da sessão reproduziram persistência parcial na criação e no vínculo. Ambas passaram após a correção. QA e revisão aprovaram a mesma versão. Suítes locais com 5.859 aprovações e 39 casos ignorados. Bateria assinada com 112/112 e original com 105/112.
-- [x] C3e — Restaurar o checkpoint real em outro worktree e confirmar patch idêntico, consumo preservado e revalidação obrigatória.
-- [ ] C3f — Investigar a divergência de medição. As 178 mensagens somaram 634.129 tokens sem cache, 19,8% acima da versão 3. Os acumuladores de sessão somaram 670.116, excedendo o limite de 650.000. A última revisão explica 27.392 dos 35.987 tokens de diferença. Manter a parada registrada.
-
-## Engineer 3.1 — ensaio contínuo de 27/12/2026
-
-- [x] C3g — Repetir da mesma base em um novo worktree persistente com checkpoints. A base passou em 61/112 casos assinados. Primeira implementação com 89/112 em ambas as variantes, contra 88/112 na execução interrompida e 93/112 na versão 3. Os testes do autor passaram em 6/22 na primeira tentativa. As 16 falhas tinham origem no mesmo auxiliar de teste.
-- [x] C3h — Corrigir falhas de arquitetura e autenticação encontradas pelos testes locais. Após Rector e Pint, 2.805 testes unitários e 3.068 de funcionalidades passaram, com 39 ignorados. Os 40 testes focados estão incluídos nesse total. A bateria assinada detectou 20 falhas restantes.
-- [x] C3i — Registrar o ponto anterior à divulgação de diagnósticos da bateria externa. Foram 299.302 tokens sem cache por mensagem, 301.413 na soma das sessões e 7.442.235 em cache. Medição parcial, sem revisão final ou PR. O orçamento deste ensaio é de 800 mil com referência em 650 mil.
-- [x] C3j — Resolver as divergências externas, revalidar e obter QA e revisão independentes antes do PR.
-- [x] C3k — Com autorização, comunicar somente diagnósticos resumidos após congelar a medição cega. O reparo atingiu 112/112 assinados e 105/112 na variante histórica. Após ajuste de uma simulação, 5.886 testes locais passaram e 39 foram ignorados. QA confirmou os 53 focados com 417 asserções. Até o primeiro parecer foram 418.166 tokens por mensagem e 450.846 por sessão acumulada, sem PR.
-- [x] C3l — Provar que uma exceção na serialização final do perfil não deixa alterações persistidas. A revisão identificou esse risco após as consultas de imagem e preferências já estarem protegidas. Repetir controles, QA e revisão na versão corrigida.
-- [x] C3m — Fechar a rodada com o PR em rascunho. Duas regressões reproduziram a persistência indevida por erro de codificação. A resposta agora é renderizada uma única vez dentro da transação. O QA repetiu 56 testes e 466 asserções. O revisor aprovou os cinco arquivos alterados na retomada. Foram 5.889 aprovações locais, 39 testes ignorados e 112/112 casos externos assinados.
-- [x] C3n — Comparar o custo até o PR. Foram 458.536 tokens sem cache em 103 mensagens, 491.216 na soma das sessões e 13.229.042 em cache. A retomada após a primeira revisão adicionou 40.370 tokens por mensagem. Houve pausa para preservar cota. O resultado não isola o efeito de uma execução contínua. Comparado à versão 3, o custo sem cache caiu 13,3% e o acerto inicial caiu de 93 para 89 em 112. As metas de 95% e 280 mil tokens seguem abertas.

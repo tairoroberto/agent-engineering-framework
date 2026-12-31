@@ -236,6 +236,9 @@ class OpenCodeCompatibilityTest(unittest.TestCase):
             with self.subTest(major=major), patch.object(compat, "installed_major", return_value=major), patch.object(activity.shutil, "which", return_value="/bin/opencode"):
                 command = activity.execution_command(ROOT, {**route, "provider": "openai"}, {})
                 self.assertEqual(major == 2, "--standalone" in command)
+                self.assertEqual(major == 2, "--title" in command)
+                if major == 2:
+                    self.assertEqual("Framework developer", command[command.index("--title") + 1])
                 self.assertEqual("openai/gpt-5.5", command[command.index("--model") + 1])
                 self.assertTrue(command[-1].startswith("PROVIDER: openai\n\n"))
                 for flag in ("--continue", "--session", "--fork", "--auto"):

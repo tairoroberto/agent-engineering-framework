@@ -4,8 +4,9 @@ Shared agent orchestration is managed by Agent Engineering Framework.
 Read `.agent-framework.toml`, then only task-relevant documents under
 `.agent-managed/agent-engineering-framework/`. This managed block and assets
 define cross-project agent behavior. Project rules in this AGENTS.md outside
-this block remain authoritative for this repository. Read `.ai-memory.toml`
-before using ai-memory; memory is historical context, not engineering authority.
+this block remain authoritative for this repository. Use ai-memory only when
+`ai_memory` is enabled and the project authorizes its use. Read `.ai-memory.toml`
+before using it; memory is historical context, not engineering authority.
 
 Apply [Ponytail](.agent-managed/agent-engineering-framework/skills/ponytail/SKILL.md)
 when planning, specifying, implementing, or reviewing a change. Start from the

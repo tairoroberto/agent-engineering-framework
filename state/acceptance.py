@@ -106,8 +106,95 @@ def summary(state):
                 if e["stage"] == "tests"}), impact=state["impact"])
 
 
+# These reporters announce tests separately from their diagnostics. A progress
+# line alone is never a verdict. Keep the generic/Pest grammar separate.
+_UNIT = re.compile(r"^(.+ \([^\n()]+\)) \.\.\. (.+)$", re.M)
+_FLUTTER = re.compile(r"^\d+:\d\d(?::\d\d)? \+(\d+)(?: ~(\d+))?(?: -(\d+))?: (.+)$", re.M)
+
+
+def _native_evidence(text, names, reason=None):
+    """Return False only for other reporters. Recognized malformed runs fail closed."""
+    text = text.strip()
+    unit = _UNIT.findall(text)
+    progress = list(_FLUTTER.finditer(text))
+    if not unit and not progress:
+        return False
+    if not names or reason == "":
+        raise ValueError("missing case identity")
+    if (unit and progress) or re.search(
+            r"ModuleNotFoundError|ImportError:|command not found|connection refused|could not connect|"
+            r"Failed to load|Compilation failed|No tests (?:ran|found|executed)|Ran 0 tests|(?<!\d)0 passed\b", text, re.I):
+        raise ValueError("mixed reporters or infrastructure failure")
+
+    ids = (_unittest_ids(text, unit, names[0], reason) if unit else
+           _flutter_ids(text, progress, names[0], reason))
+    if any(ids.count(name) != 1 for name in names):
+        raise ValueError("missing or ambiguous exact case")
+    return True
+
+
+def _unittest_ids(text, rows, name, reason):
+    summaries = re.findall(r"^Ran (\d+) tests? in [\d.]+s$", text, re.M)
+    if summaries != [str(len(rows))]:
+        raise ValueError("incomplete unittest run")
+    if reason is None:
+        if (not text.endswith("\nOK") or any(status != "ok" for _, status in rows)
+                or re.search(r"^(FAIL:|ERROR:|FAILED\b)", text, re.M)):
+            raise ValueError("unittest did not pass")
+    else:
+        summary = re.search(r"\nFAILED \(failures=(\d+)(?:, errors=(\d+))?\)$", text)
+        statuses = [status for _, status in rows]
+        blocks = re.split(r"^={10,}\n", text, flags=re.M)[1:]
+        failures = [part for part in blocks if part.startswith("FAIL: " + name + "\n")]
+        if (not summary or int(summary[1]) != statuses.count("FAIL")
+                or int(summary[2] or 0) != statuses.count("ERROR")
+                or set(statuses) - {"ok", "FAIL", "ERROR"} or (name, "FAIL") not in rows
+                or len(failures) != 1 or not any(reason in line for line in failures[0].splitlines()
+                                                if line.startswith("AssertionError:"))):
+            raise ValueError("unrelated unittest failure")
+    return [case for case, _ in rows]
+
+
+def _flutter_ids(text, progress, name, reason):
+    ids, failed = [], []
+    for i, row in enumerate(progress):
+        passed, skipped, errors, label = row.groups()
+        if skipped or label.endswith(" [S]"):
+            raise ValueError("skipped Flutter tests")
+        if label.startswith("loading ") and label.endswith(".dart"):
+            if int(errors or 0) != len(failed) or int(passed) + len(failed) != len(ids):
+                raise ValueError("ambiguous Flutter loading status")
+            continue
+        label = re.sub(r"^(?:/|test/|[A-Za-z]:[\\/]).*?\.dart: ", "", label)
+        if label.endswith(" [E]"):
+            if not ids or ids[-1] != label[:-4] or i + 1 == len(progress):
+                raise ValueError("ambiguous Flutter failure")
+            # Widget failures print the assertion before [E], matcher failures after it.
+            failed.append((label[:-4], text[progress[i-1].end():progress[i+1].start()]))
+        if int(errors or 0) != len(failed) or int(passed) + len(failed) != len(ids):
+            raise ValueError("inconsistent Flutter progress")
+        if label in ("All tests passed!", "Some tests failed."):
+            if i != len(progress)-1:
+                raise ValueError("multiple Flutter runs")
+        elif not label.endswith(" [E]"):
+            ids.append(label)
+    if len(ids) != len(set(ids)):
+        raise ValueError("ambiguous Flutter case identities")
+    end = progress[-1]
+    if reason is None:
+        if failed or end[4] != "All tests passed!" or end.end() != len(text):
+            raise ValueError("Flutter did not pass")
+    elif (end[4] != "Some tests failed." or
+          not any(case == name and reason in block and "Expected:" in block and "Actual:" in block
+                  for case, block in failed)):
+        raise ValueError("unrelated Flutter failure")
+    return ids
+
+
 def verify_red(name, reason, output, filtered):
     text = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    if _native_evidence(text, [name], reason):
+        return
     pattern = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
     # Pest prints the assertion below the case list. Associate only an
     # unambiguous single failure with its single diagnostic section.
@@ -129,8 +216,11 @@ def verify_red(name, reason, output, filtered):
 
 def verify_exact(cases, output):
     """Match complete verbose IDs, including each declared parameter value."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    if _native_evidence(text, list(cases.values())):
+        return
     rows = []
-    for line in re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines():
+    for line in text.splitlines():
         line = re.sub(r"\s+[\d.]+m?s\s*$", "", line.strip())
         match = re.fullmatch(r"(✓|✔|PASS|⨯|✗|FAIL|[-↓])\s+(?:it )?(.+)", line)
         if match:
@@ -169,34 +259,33 @@ def independent_result(path, count, inventory=None):
     return dict(ids=sorted(ids), reportHash=digest_file(path))
 
 
-def active_events(state):
-    # Retain the original design and unresolved blockers, never inherit approvals.
-    boundary = state.get("revalidateFrom", 0)
-    events = state["events"]
-    if not boundary:
-        return events
-    latest = {(e["source"], e["stage"]): i for i, e in enumerate(events)}
-    return [e for i, e in enumerate(events)
-            if i >= boundary or e["stage"] == "design" or e["result"] == "fail"
-            or (e["result"] in ("decision_required", "evidence_required")
-                and latest[e["source"], e["stage"]] == i)]
-
-
-def bundle(state, source):
+def bundle(state, source, compact=False):
     items = []
-    for event in active_events(state):
+    for event in state["events"]:
         if event["source"] != source or event["stage"] == "usage":
             continue
         item = {key:event[key] for key in ("stage","result","digest","suite","finding","mutationDigest","mutatedCase") if key in event}
         if event["stage"] == "tests":
             item["command"] = json.loads(Path(event["evidence"]).read_text())["command"]
         if event["stage"] == "qa":
-            item["execution"] = event.get("execution", "manual receipt")
+            execution = event.get("execution", "manual receipt")
+            if compact and isinstance(execution, dict):
+                # Keep the complete, verified output in its existing local receipt.
+                execution = {k: v for k, v in execution.items() if k != "output"}
+                execution["outputSha256"] = hashlib.sha256(
+                    event["execution"]["output"].encode()).hexdigest()
+            item["execution"] = execution
+        if compact:
+            item["receipt"] = event["evidence"]
         if event["digest"] in state.get("supplements", {}):
             item["supplement"] = state["supplements"][event["digest"]]
         items.append(item)
-    return dict(source=source, cases=state["cases"], decisions=state.get("decisions",{}), evidence=items,
-                gates={k:{field:value for field,value in v.items() if field!="ids"} for k,v in state.get("gateResults",{}).items() if state["checks"][k]==source})
+    result = dict(source=source, cases=state["cases"], decisions=state.get("decisions",{}), evidence=items,
+                  gates={k:{field:value for field,value in v.items() if field!="ids"} for k,v in state.get("gateResults",{}).items() if state["checks"][k]==source})
+    design = next((e for e in state["events"] if e["stage"] == "design" and e["result"] == "pass"), {})
+    if "designGuidance" in design:
+        result["designGuidance"] = design["designGuidance"]
+    return result
 
 
 def decisions(data, required):
@@ -224,6 +313,8 @@ def verify_failure_id(name, reason, output):
     if re.search(r"ModuleNotFoundError|command not found|connection refused|could not connect",output,re.I):
         raise ValueError("environment failure")
     text = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    if _native_evidence(text, [name], reason):
+        return
     if not re.search(r"^\s*(?:⨯|✗|FAIL|FAILED)\s+(?:it )?" + re.escape(name)
                      + r"(?:\s+" + re.escape(reason) + r"|\s+[\d.]+m?s)?[ \t]*$", text,re.M):
         raise ValueError("missing exact failed test ID")
@@ -232,34 +323,24 @@ def verify_failure_id(name, reason, output):
 def snapshot():
     def git(*args):
         return subprocess.check_output(["git",*args]).decode()
-    names = set(git("diff","--no-renames","--name-only","-z","HEAD","--").split("\0"))
-    index = {}
-    for row in git("ls-files","--stage","-z").split("\0"):
-        if row:
-            entry, path = row.split("\t",1)
-            index.setdefault(path,[]).append(entry)
+    names = set(git("diff","--name-only","-z","HEAD","--").split("\0"))
     names.update(git("ls-files","-z","--others","--exclude-standard").split("\0"))
     files = {}
     for name in sorted(names):
         if not name or name.startswith(".agent-managed/"):
             continue
         path = Path(name)
-        disk = [digest_file(path),path.stat().st_mode] if path.is_file() else None
-        files[name] = [disk,index.get(name)]
-    # Include the index side of an unstaged edit even if the disk is restored.
-    local = subprocess.check_output(["git","diff","--binary","--no-ext-diff","--no-textconv","--"])
-    return dict(head=git("rev-parse","HEAD").strip(), files=files,
-                localDigest=hashlib.sha256(local).hexdigest())
+        files[name] = [digest_file(path),path.stat().st_mode] if path.is_file() else None
+    return dict(head=git("rev-parse","HEAD").strip(),files=files,unstaged=bool(git("diff","--name-only","-z","--")))
 
 
 def handoff(state,source):
-    events = active_events(state)
+    events = state["events"]
     design = next((e for e in events if e["stage"]=="design" and e["result"]=="pass"),{})
     review = next((e for e in reversed(events) if e["stage"]=="reviewer"),{})
     current = snapshot()
-    previous = review.get("snapshot",{}) if review in state["events"][state.get("revalidateFrom", 0):] else {}
-    full = (previous.get("head") != current["head"]
-            or previous.get("localDigest") != current["localDigest"])
+    previous = review.get("snapshot",{})
+    full = previous.get("head") != current["head"] or previous.get("unstaged",False) or current["unstaged"]
     old = previous.get("files",{})
     files = current["files"]
     changed = sorted(k for k in old.keys() | files.keys()
@@ -269,39 +350,7 @@ def handoff(state,source):
                 fullReview=full,changed=changed,previousReview=review.get("digest"),
                 findings=summary(state)["findings"],evidence=[e["digest"] for e in events
                 if e["source"]==source and e["stage"]!="usage"],supplements=state.get("supplements",{}))
+    if "designGuidance" in design:
+        info["designGuidance"] = design["designGuidance"]
     info["digest"] = hashlib.sha256(json.dumps(info,sort_keys=True).encode()).hexdigest()
     return info
-
-
-def writer(state):
-    transfers = state.get("transfers", [])
-    if transfers:
-        return transfers[-1]["successor"]
-    return next((e["session"] for e in state["events"] if e["role"] == "engineer"), None)
-
-
-def brief(state, source, role):
-    """Keep the original evidence local. Bind the small view to the entire ledger."""
-    events = state["events"]
-    last = next((e for e in reversed(active_events(state)) if e["stage"] == "tests" and e["source"] == source and e["result"] == "pass"), None)
-    data = dict(role=role, model=state["models"]["qa" if role=="design" else role], source=source,
-                cases=state["cases"], decisions=state["decisions"],
-                findings=summary(state)["findings"])
-    if role in ("design","qa"):
-        data.pop("findings")
-        data["expected"] = {key:row["expected"] for key,row in state["matrix"].items()}
-    if role in ("qa","reviewer"):
-        info = handoff(state,source)
-        data["suite"] = info["suite"]
-        if role == "qa":
-            data["handoff"] = info["digest"]
-        else:
-            data.update(fullReview=info["fullReview"], changed=info["changed"],
-                        previousReview=info["previousReview"])
-    if role == "engineer":
-        data["writer"] = writer(state)
-        data["remaining"] = state["budget"] - sum(e["tokens"] for e in events)
-    if last:
-        data["command"] = json.loads(Path(last["evidence"]).read_text())["command"]
-    data["digest"] = hashlib.sha256(json.dumps([data,state],sort_keys=True).encode()).hexdigest()
-    return data

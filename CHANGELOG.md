@@ -2,9 +2,38 @@
 
 ## Unreleased
 
-## 1.13.0 — Engineer 3.1
+## 1.14.0 — Engineer 3 (validated baseline)
 
-- Add role-specific briefs, explicit cold writer transfers with cumulative metering and incremental review across unchanged local edits.
+- Promote the measured Engineer 3 candidate O and the validated manifest simplifications. Supersede the 1.13.0 experimental checkpoint/brief path without rewriting history. Dynamic model-pair selection is a separate future change.
+
+- Honor `ai_memory = false` in environment diagnostics and repairs; keep global setup unchanged outside projects, and never alter separately installed hooks or MCP automatically.
+
+- Retire the unused Decision Plane and regenerate consumer manifests on sync without its settings or unused historical template defaults. Preserve existing model/provider authorization and transactional rollback.
+
+- Clarify QA disposition for demonstrated defects versus conflicting requirements or missing proof; exercise the existing same-source supplement and renewed handoff, without bypassing independent gates.
+
+- Keep the approved QA design risk observation in compact bundle and digest-bound handoff, even after edits; no extra gate or hidden cases.
+
+- Engineer 3.0.1: report native assistant-message deltas and the gap between authoritative ledger counters and partial step streams; legacy receipts remain readable.
+
+- Give fresh OpenCode V2 role sends local titles to avoid a model call solely for naming. Keep cumulative session totals as the budget counter and explain auxiliary usage in stream gaps.
+
+- Keep a managed-only AGENTS.md byte-identical on the first repeat sync while preserving local project rules.
+
+- Reject a reserved {report} argument outside structured independent QA before creating new V3 ledgers or executing existing V3 gates; prevent accidental literal output files and wasted runs.
+
+- Engineer 3.0.1: investigate existing contracts and architecture first, compact handoffs with full evidence retained locally, and summarize measured ledger usage per role. Preserve the Engineer 3 acceptance gates, approved models and prior ledger format.
+- Recognize exact unittest and Flutter expanded outcomes, including sequential multi-file Flutter runs. Reject ambiguous repeated progress identities; preserve evidence gates.
+
+- Bind V3 independent verdicts to the latest verified native prompt when a model omits or truncates a digest; reject conflicting hashes and preserve exact independent execution and frozen-suite checks.
+
+- Preserve explicit side-effect counts while guarding lifecycle after synchronous callbacks and ownership before result publication; no new execution stage or mandatory test category.
+
+- Clarify existing risk-based role defaults and deliberate QA opt-in; regression coverage ensures high/critical QA cannot be disabled. No gate-policy change.
+
+## 1.13.0 — Engineer 3.1 (previous experimental release)
+
+- Added role-specific briefs, explicit cold writer transfers, and incremental review. Superseded by the validated Engineer 3 baseline in 1.14.0.
 
 ## 1.12.0 — Engineer 3
 

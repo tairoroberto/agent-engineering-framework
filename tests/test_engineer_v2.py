@@ -89,6 +89,21 @@ class V2(unittest.TestCase):
         with self.assertRaises(ValueError):
             acceptance.verify_cases({"a":"test_login"},"PASS: trying test_login")
 
+    def test_rank_based_roles_and_opt_ins(self):
+        for complexity, risk, options, roles in (
+            ("low", "low", {}, {"engineer"}),
+            ("medium", "low", {}, {"engineer", "reviewer"}),
+            ("low", "medium", {}, {"engineer", "reviewer"}),
+            ("low", "low", {"review": True}, {"engineer", "reviewer"}),
+            ("medium", "low", {"qa": True}, {"engineer", "reviewer", "qa"}),
+            ("low", "high", {"qa": False}, {"engineer", "reviewer", "qa"}),
+            ("critical", "low", {"qa": False}, {"engineer", "reviewer", "qa"}),
+        ):
+            with self.subTest(complexity=complexity, risk=risk, options=options):
+                state = plan(dict(self.data, complexity=complexity, risk=risk, **options), "a")
+                self.assertEqual(set(state["models"]), roles)
+                self.assertEqual("design" in status(state, "a")["pending"], "qa" in roles)
+
     def test_complete_low(self):
         from state.engineer import record
         state = plan(dict(self.data,complexity="low",risk="low",gates={},

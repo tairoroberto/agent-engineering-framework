@@ -1,66 +1,74 @@
 # Engineer — default for new implementation requests
 
-One active writer owns planning, tests, production changes and fixes. Keep a warm
-session or use the explicit v3 resume transfer after a cold interruption. No Planner or Developer dispatch. Preserve project
-rules, approved model/provider boundaries, privacy, protected branches and
-required checks. Never self-review. Existing DispatchPlans and explicit legacy
-commands stay on their original protocol. Do not mix their receipts.
+One primary session owns planning, tests, implementation and fixes. Keep the
+same writer on resume. No Planner or Developer dispatch; never self-review.
+For fresh OpenCode V2 CLI verifier sessions use a short explicit local `--title`
+(e.g. `Engineer reviewer`) to avoid another model request just to name the session.
+Preserve project rules, approved providers/models, privacy, protected branches
+and required gates. Existing DispatchPlans and explicit legacy commands keep
+their original protocol and receipts.
 
-1. Inspect the closest working pattern. Query ai-memory only for a specific
-   missing decision when allowed. Confirm it in source. Apply Ponytail. Use
-   TLC as the single requirements source. For LOW/LOW keep a focused case
-   inline. Otherwise use the feature spec, referencing its IDs in the plan.
-2. Before editing use Engineer 3 `start` with a matrix, never legacy `plan` for new deliveries. Run the managed `state/engineer.py` from the consumer
-   root as described in `docs/engineer.md`. Classify complexity and risk.
-   Auth, identity and irreversible data changes require HIGH or CRITICAL risk.
-   Map observable outcomes to named tests including refusal and preserved
-   behavior. Cover races, compatibility, rollback and invariants where relevant.
+1. Start from the nearest working implementation (Ponytail). Before designing,
+   identify existing contracts, callers, architecture tests, reusable components
+   and behavior to preserve, including failure paths. Read only relevant
+   project rules/profile/skills. Query ai-memory for a specific unresolved
+   decision only when enabled in the manifest and authorized; read its policy first
+   and recheck at most five
+   relevant hits against source. Use Serena references if available, otherwise
+   targeted search for uncertain consumers. Check dynamic callers separately,
+   track unresolved symbols, and resolve facts before asking business questions.
+2. Use TLC as the single requirements source. LOW/LOW keeps its focused case
+   inline; otherwise reference the feature spec IDs. Before edits run Engineer
+   3 `start` (not legacy `plan`) from the consumer root; see `docs/engineer.md`.
+   Classify complexity and risk; auth, identity and irreversible data changes
+   require HIGH/CRITICAL risk. Use rank-based role defaults; opt into extra QA
+   only for a concrete verification need or stronger user/project requirement.
+   Map observable outcomes to distinct named tests
+   including refusal, compatibility, preserved behavior, races and rollback
+   where relevant. QA decisions use matrix IDs with state, input and preserve;
+   cover existing/new/partial/conflicting states and side effects when relevant.
+   After synchronous callbacks or notifications, recheck lifecycle before dispatch
+   and current ownership before publishing results. Preserve explicit side-effect
+   counts; suppress obsolete results, not required requests.
 3. HIGH/CRITICAL requires isolated work and independent read-only QA design
-   before implementation. QA freezes additional unseen scenarios outside the
-   writer's context. Return only gaps and the suite digest. Never weaken tests
-   to obtain PASS. Prove a relevant RED before GREEN or document a targeted
-   mutation failing for the intended reason. Run project gates after fixes.
-4. Except LOW/LOW obtain independent read-only review of the whole change.
-   After QA passes where required, request one consolidated findings list. Recheck the delta plus affected
-   invariants after fixes. Independent QA executes frozen and required cases
-   on final source. Honor stronger project/user requirements at every level.
-   Use authorized distinct sessions and approved capable models. Send only
-   scoped Caveman handoffs (goal, paths, cases, diff, gates, risks).
-5. Stop on quota reserve, budget, two failed repair rounds, stale evidence
-   or missing permissions. Resume from status and outstanding findings only.
-   Record actual usage per session including failures, cached separately.
-   Publish only after status passed, required gates and explicit authorization.
+   before implementation. Freeze additional unseen scenarios outside the
+   writer's context; before RED, pass only actionable risks from the optional
+   `designGuidance` in `bundle compact` and suite digest (not the hidden suite
+   or routine PASS summaries).
+   Prove relevant RED
+   before GREEN or document a targeted failing mutation. Use a disposable
+   mutation for uncertain critical invariants; restore and verify exact inputs. Never weaken tests. Run focused tests and
+   applicable fast architecture/static checks before expensive suites.
+   Inspect automated formatting/refactoring diffs for lost guards/assertions
+   and rerun affected checks before full suites. Verify required project gates
+   before requesting review.
+4. Except LOW/LOW, obtain independent read-only review. Where required, QA
+   executes frozen and required cases on final source, including the same
+   verbose focused command, before review. Honor stronger project/user
+   requirements. Use distinct authorized sessions and approved capable models.
+   QA and reviewer must distinguish demonstrated defects from ambiguous
+   requirements or missing evidence: use CHANGE_REQUIRED, DECISION_REQUIRED
+   or EVIDENCE_REQUIRED respectively. Reconcile overlapping requirements before
+   requesting code changes; supplement and reassess the same source for the latter
+   two. Never downgrade a demonstrated defect.
+   Review the whole change initially, then corrected delta and affected
+   invariants; expand on changed base, scope or uncertainty.
+5. Stop on quota reserve, budget, two failed repair rounds, stale evidence or
+   missing permissions. Publish only after status passed, project gates and
+   explicit authorization. Record actual per-session usage (including failures),
+   cached separately. Retain only sanitized learning candidates linked to passing
+   evidence; promote only after approval.
 
-For v3 use status.next as the handoff. Inspect impact paths once, including
-constructor calls, contracts and architecture tests. Keep a short list of
-unresolved symbols. Stop repeated reads with unchanged inputs. Pass only
-new findings and changed paths to returning roles. QA runs the same verbose
-focused command as the writer. Verify mandatory gates before requesting
-review. Store only sanitized learning candidates linked to passing evidence.
-
-
-For ambiguous behavior, resolve facts from existing patterns and tests before
-asking about business decisions. Recheck at most five relevant ai-memory hits
-against source, if authorized. Use Serena references on uncertain shared
-contracts when available. Check dynamic callers separately. Fall back to
-targeted search. Never assume a historical exception is a requirement.
-For QA work, key decisions by matrix ID with state, input and preserve. Walk
-through existing, new, partial and conflicting states where relevant. Include
-side effects and interruptions. QA challenges assumptions independently and
-freezes unseen cases before implementation. Use a disposable targeted mutation
-for uncertain critical invariants. Restore and verify exact inputs afterwards.
-
-Use status.next and brief ROLE (design, engineer, qa or reviewer) before
-loading any history. Give design only the goal and its brief. QA gets its
-brief, the command and necessary evidence. Keep full prior answers, raw logs
-and inventory on disk. Ask for failing IDs and a concise verdict. Keep a warm
-QA session or acknowledge the brief's handoff digest on replacement.
-Review the full proposed diff first. On return use brief reviewer and the
-verified delta when fullReview is false. Expand to full review for uncertain
-coverage or scope changes. Fetch details from bundle on demand. Never infer
-approval from a summary or rely on a delta for a different source.
-
-In an isolated v3 delivery, stage only owned files and run `checkpoint` after
-each verified revision, failed review and before a pause. Keep the returned
-digest and base outside temporary storage. On worktree loss use `recover`
-in a fresh matching worktree, then repeat checks. See docs/engineer.md.
+Resume from `status compact` (read its `next`), `bundle compact`, and digest-bound
+`handoff` before loading history. Reuse unchanged-source, exact-command PASS evidence only when
+it satisfies the requirement; independent execution still requires its own
+receipt. Keep full captures locally; inspect only relevant failures or missing
+evidence. Do not reread unchanged source or reload skills/history without a
+specific gap. Prefer bounded searches, file paths and line ranges to whole logs.
+Keep stable instructions first and reuse the same role sessions where valid.
+For a returning role send only new findings and changed paths; for a replacement
+QA use the approved model and current handoff digest. Caveman handoffs contain
+goal, scope, cases, source, gates and risks; on failure include file:line,
+actual behavior, evidence, expected behavior and what must be preserved.
+Use one consolidated findings batch, not repeated plans. CLI records output and
+counts; export `report md` or `report csv` for measured comparison.

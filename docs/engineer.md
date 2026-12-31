@@ -98,18 +98,39 @@ installed extra files. Do not switch an active legacy delivery mid-run.
 With OpenCode Desktop V2 standalone in this layout, run `ingest` with
 JSON on stdin. Supply stage and stream (one invocation JSONL). Tests also
 supply the RED/GREEN fields. For independent stages supply source and
-require the final reply to begin PASS or FAIL and repeat the source digest.
-Design and QA also repeat suite, supplied with suitePath. QA must run the
+require the final reply to begin PASS or FAIL. Include the complete labelled source
+digest (and suite digest for design/QA) in the native request. V3 can bind the verdict
+to that latest verified OpenCode user message instead of requiring the model to
+retype it; conflicting full digests, stale messages and changed suites are rejected.
+Legacy receipts still require the reply to repeat the digests. Supply suitePath. QA must run the
 same verbose command. The reader verifies the final native message, role,
 model and QA output locally and imports counter deltas. Preserve streams
 privately. An aborted session requires separate usage reconciliation.
 
 After approval use `learn` with scope (task/project/profile/framework), note
 and evidence (event digest). Candidates are deduplicated and remain local.
-Review before promoting to ai-memory. Never promote a project-specific
+Promote to ai-memory only when enabled and authorized; review first. Never promote a project-specific
 exception to a general rule automatically.
 
 ## Engineer 3
+
+For Python unittest use verbose output and the complete printed ID, e.g.
+`test_cache (test_report.Report.test_cache)`. For Flutter use
+`--reporter expanded` on a focused file or `--concurrency=1` across files,
+with the complete description including any group. A new file may load only
+after the preceding results reconcile with the reported counts. Parallel
+progress can repeat names or omit them; capture ambiguous IDs individually.
+Keep the final summary. RED requires a diagnostic from the
+named failure (unittest assertion or Flutter expected/actual mismatch).
+Use the same command for RED, GREEN and independent verification.
+
+Use the higher of complexity and risk to select the existing default roles:
+LOW uses Engineer and focused evidence; MEDIUM adds an independent reviewer;
+HIGH/CRITICAL also require independent QA design and final execution. Explicit
+`review: true` strengthens LOW; `qa: true` adds design and QA even at lower ranks.
+Do not opt into extra roles by habit. Preserve stronger user/project gates and
+classify identity, authorization and irreversible data changes as high risk;
+`qa: false` cannot disable required high/critical QA.
 
 New deliveries use `start` with the prepare matrix and exact case names (one row
 per required parameter, excluding Pest's "it " prefix). Keep existing ledgers on
@@ -120,14 +141,29 @@ frozen suite directory and a separate literal {report} argument. Example
 that executes that directory and writes JUnit XML to the given fresh path.
 Review the command and expected inventory independently. The local ledger
 checks distinct IDs, count, outcomes, command and frozen directory digest.
-It cannot attest an untrusted runner.
+It cannot attest an untrusted runner. Outside structured independent QA, do
+not use the reserved literal {report} argument: new V3 plans reject it before
+writing a ledger, and existing V3 ledgers reject it before launching a gate.
 
-Follow status.next. After design, capture RED and GREEN, record tests and run
+Follow status.next; on resume use `status compact` to omit repeated impact paths
+while retaining their counts. Plain `status` and the initial `start` retain paths.
+After design, capture RED and GREEN, record tests and run
 the gates. Run QA before reviewer. Manual QA pass receipts must include
 execution with command, exit and verbose output just like native ingest.
-Generate `bundle` in .agent-managed/runtime for each handoff. Keep verification
-notes there, separate from requirements. A changed tracked spec still invalidates
-checks. For EVIDENCE_REQUIRED or DECISION_REQUIRED use `supplement` with
+Generate `bundle compact` in .agent-managed/runtime for each handoff. It retains
+case IDs, source, verdicts, suite and receipt digests, exact commands and local
+receipt references, without copying verbose QA output into the handoff. Before RED, forward the
+actionable risks from optional `designGuidance` (bounded observations from the
+approved design receipt) and the suite digest to the writer. Omit routine PASS
+summaries. It survives source changes and is bound into
+the existing handoff digest. Never share frozen cases; guidance is advisory,
+not an additional gate. Older receipts may not have this field. Use
+plain `bundle` for full QA output when needed; do not expose frozen QA cases
+to the writer. Keep verification notes there, separate from requirements. A changed tracked spec still invalidates
+checks. A blocking QA/review finding must cite the violated requirement or
+security invariant and the observed counterexample. If requirements conflict,
+use DECISION_REQUIRED rather than forcing a speculative revision; if proof is
+missing use EVIDENCE_REQUIRED. For both use `supplement` with
 {"note":"verified evidence reference or authorized decision"} on stdin. The
 requesting role must reassess the same source. FAIL or CHANGE_REQUIRED requires
 a revised source. Never convert a defect to a documentation request. Store
@@ -146,73 +182,29 @@ Freeze independentIds as distinct [class, name] pairs from the approved JUnit in
 Use `handoff` after a long interruption or repair. Send the compact result,
 design obligations and bundle to a replacement independent QA session on
 the same approved model. Repeat the handoff digest in the final reply and
-supply handoff on ingest. Use an explicit transfer for a cold writer. Compare changed paths to
-the last review. A new base or changed unstaged diff requires full review. The path list is a hint,
+supply handoff on ingest. Never rotate the writer. Compare changed paths to
+the last review. A new base requires full review. The path list is a hint,
 not approval. Verify the complete final diff including file modes and index.
 
 Export `report md` or `report csv` outside the checkout. Compare within size
 and matching harnesses. Ledger counters include unimported steps in the same
-session since the last receipt. messages only counts the imported stream.
-Never sum these two measures. Interventions count attached supplements.
+session since the last receipt. `messages` is the token sum of observed
+`step_finish` events, while `calls` is their count, not the provider call count.
+`nativeMessages` counts observed native assistant messages since the preceding
+receipt for that session, including tool-call responses. An earlier receipt
+without a native count leaves the delta unknown. `streamGap` is the signed
+difference between ledger uncached tokens and the imported stream token sum
+for OpenCode receipts; a missing stream leaves it unknown. Positive gaps
+include earlier unimported steps, missing final events and auxiliary OpenCode
+V2 session usage (title generation, compaction). The lifetime total remains
+the conservative budget counter; do not subtract the gap. For fresh V2 CLI
+role sessions, supply a short local `--title "Engineer reviewer"` (or the
+corresponding role) rather than request a generated title. Legacy V2 dispatch
+sets its title automatically; resume the same writer without renaming. Neither
+measure is a provider invoice, nor does it prove the number of provider retries. Never add stream
+tokens to ledger counters. Interventions count attached supplements.
+The Markdown report also totals uncached/cache usage per role, test revisions,
+failed receipts and observed repeated reads; these are ledger quantities, not
+provider billing or a proof of first-pass acceptance. CSV stays per receipt.
 ms measures observed stream spans, not wall time to PR or external waits.
 Record failed and aborted attempts separately if no receipt was imported.
-
-## Context management
-
-Prefer a warm writer when available. Before a long interruption, ingest the
-latest tests or usage, save outstanding decisions and stop the old session.
-On a cold resume run `brief engineer` in the same checkout. Pass the approved
-goal, current spec location, unresolved diagnostics and the brief to a fresh
-session of the same model. Keep it read-only until the supervisor calls
-`resume` with {"writer":"prior-id","successor":"fresh-id","digest":"brief-digest"}.
-Use a new delivery-specific ID, never a QA or reviewer session. A transfer
-changes receipt ownership, not OS permissions. Confirm the old process has
-stopped. The previous session cannot submit more work. This does not reset
-usage, change the budget or waive tests. Reread only affected symbols and
-the current diff. Never transfer to evade a blocked delivery.
-
-Use `brief design` for preflight challenges and `brief qa` after gates.
-The QA view contains exact expected cases and the focused command, without
-reviewer conclusions, file inventories or verbose logs. Use the handoff field
-for native QA acknowledgment. `brief reviewer` lists paths since the previous
-review, its receipt digest and a fullReview flag. Keep the approved baseline
-and full patch available alongside the delta. An unchanged local edit alone
-does not invalidate incremental review. A changed unstaged diff, changed HEAD
-or older snapshot without a local digest requires full review. Gate checks
-remain bound to the entire source. These views do not authorize any commands.
-
-## Persistent checkpoints
-
-Use one isolated worktree per v3 delivery. Review the index for unrelated
-work, credentials and sensitive data. Stage every owned file. After recording
-a revision or failed review, and before a pause, run from the consumer root
-
-    python3 "$E" ID checkpoint
-
-Keep the returned checkpoint digest, base commit and branch in the private
-handoff. Repeat to save another revision. Snapshots live under the repository's
-common Git directory in `agent-kit-checkpoints/ID/<digest>`. They survive
-removal of a linked worktree and are never pushed by Git. Keep the main clone
-on persistent storage. This is local recovery, with no encryption or remote
-backup. Retain only as long as needed.
-
-The snapshot includes the staged binary diff, ledger, receipts, recorded gate
-summaries, frozen suite, ownership and usage. Keep original provider sessions,
-external runners, unsent logs and credentials separately. Unstaged consumer
-configuration is compared by digest only. Use the same sync inputs and versions.
-Other unstaged or untracked files must be staged or moved out first. Ignored
-files and managed installation files are outside the patch.
-
-After a loss, create a fresh linked worktree at the printed commit. Reinstall
-the consumer with the same configuration. Inspect the trusted snapshot and
-gate arguments. In that worktree run
-
-    python3 "$E" ID recover DIGEST
-    python3 "$E" ID status
-
-Recovery never runs stored commands. It requires a matching base and local
-inputs, an empty index diff and no existing ledger for this ID. The frozen
-suite argument now points inside the saved snapshot. Keep that directory
-intact. Reuse the design and original RED when valid. Capture GREEN again,
-repeat every gate and obtain new independent verdicts. Open decisions, failed
-revisions and consumption still count. Use the normal writer transfer if needed.

@@ -1191,34 +1191,10 @@ def replace_manifest_value(text: str, key: str, value: str) -> str:
     return f"{key} = {value}\n{text}"
 
 
-MANIFEST_DECISION_SECTIONS = ("decision", "decision.jev", "decision.policy", "decision.context")
-MANIFEST_UPDATE_BACKUP = "agent-framework.toml.before-update-manifest"
-MANIFEST_CREDENTIAL_KEY = re.compile(r"(?i)(api[_-]?key|secret|token|password|credential|auth)")
-# `sync --update-manifest` fills structure; it never opts a project into a
-# paid provider, so a missing `enabled` is always materialized as false.
-MANIFEST_NEVER_ENABLE = ("decision", "enabled")
-
-
+MANIFEST_UPDATE_BACKUP = "agent-framework.toml.before-renewal"
 def toml_line_ending(lines: list[str]) -> str:
     """Project newline style, CRLF when any line uses it."""
     return "\r\n" if any(line.endswith("\r\n") for line in lines) else "\n"
-
-
-def toml_blocks(lines: list[str]) -> list[tuple[str | None, list[str]]]:
-    """Split TOML text into (section_name, lines) blocks; None is the preamble."""
-    blocks: list[tuple[str | None, list[str]]] = []
-    name: str | None = None
-    current: list[str] = []
-    for line in lines:
-        header = re.fullmatch(r"\s*\[([^\[\]]+)\]\s*", line)
-        if header:
-            blocks.append((name, current))
-            name = header.group(1).strip()
-            current = [line]
-            continue
-        current.append(line)
-    blocks.append((name, current))
-    return blocks
 
 
 def strip_toml_comment(value: str) -> str:
@@ -1238,34 +1214,6 @@ def strip_toml_comment(value: str) -> str:
     return value.rstrip()
 
 
-def toml_assignment(line: str) -> tuple[str, str] | None:
-    """Return (key, comment-stripped raw value) for a bare top-level assignment line."""
-    stripped = line.strip()
-    if not stripped or stripped.startswith("#"):
-        return None
-    match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*(.+)", stripped)
-    if match is None:
-        return None
-    key, raw = match.groups()
-    return key, strip_toml_comment(raw)
-
-
-def toml_value_kind(raw: str) -> str:
-    """Coarse value kind used for compatibility checks between merge targets."""
-    raw = raw.strip()
-    if raw in {"true", "false"}:
-        return "boolean"
-    if re.fullmatch(r'"(?:[^"\\]|\\.)*"', raw):
-        return "string"
-    if raw.startswith("[") and raw.endswith("]"):
-        return "array"
-    if re.fullmatch(r"[+-]?\d+", raw):
-        return "integer"
-    if re.fullmatch(r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)", raw):
-        return "float"
-    return "unsupported"
-
-
 def parse_toml_text(text: str, label: str) -> dict:
     """Parse TOML from memory so merge results validate before any write."""
     if tomllib is not None:
@@ -1276,159 +1224,58 @@ def parse_toml_text(text: str, label: str) -> dict:
     return parse_flat_toml_text(text, label)
 
 
-def canonical_manifest_decisions() -> dict[str, dict[str, str]]:
-    """Canonical `[decision*]` keys and raw values taken from the shipped template."""
-    template = (FRAMEWORK / "templates/agent-framework.toml").read_text(encoding="utf-8")
-    canonical: dict[str, dict[str, str]] = {}
-    for name, block in toml_blocks(template.splitlines(keepends=True)):
-        if name not in MANIFEST_DECISION_SECTIONS:
-            continue
-        keys: dict[str, str] = {}
-        for line in block[1:]:
-            assignment = toml_assignment(line)
-            if assignment is None:
-                continue
-            key, raw = assignment
-            if key in keys:
-                fail(f"template [{name}] has duplicate key {key!r}")
-            if MANIFEST_CREDENTIAL_KEY.search(key):
-                fail(f"template [{name}] declares credential key {key!r}; refusing to sync credentials")
-            keys[key] = raw.strip()
-        canonical[name] = keys
-    absent = [name for name in MANIFEST_DECISION_SECTIONS if name not in canonical]
-    if absent:
-        fail("template .agent-framework.toml lacks canonical sections: " + ", ".join(absent))
-    return canonical
+def rebuild_manifest(text: str) -> str:
+    """Regenerate the manifest without retired settings and unused template defaults.
 
-
-def manifest_decision_value(section: str, key: str, value: str) -> str:
-    """Fill values, forcing `enabled` to false so a fill can never activate Jev."""
-    return "false" if (section, key) == MANIFEST_NEVER_ENABLE else value
-
-
-def check_manifest_decision_structure(
-    blocks: list[tuple[str | None, list[str]]], canonical: dict[str, dict[str, str]]
-) -> tuple[dict[str, list[str]], dict[str, dict[str, str]]]:
-    """Reject duplicate/incompatible `[decision*]` targets; return sections and present keys.
-
-    Runs before any managed write so a malformed manifest never leaves partial state.
+    Preserve the exact semantics of all remaining settings, including provider
+    restrictions, model approvals and project-local policy. Never infer new ones.
     """
-    sections: dict[str, list[str]] = {}
-    for name, block in blocks:
-        if name is not None and name not in canonical:
-            continue
-        for line in block[1:] if name is not None else block:
-            assignment = toml_assignment(line)
-            if assignment is None:
-                continue
-            key = assignment[0]
-            parent = name or ""
-            child = name.rsplit(".", 1)[0] if name and "." in name else ""
-            if name is None and key in {section.split(".")[0] for section in canonical}:
-                fail(
-                    f".agent-framework.toml defines {key!r} as a value; "
-                    "sync --update-manifest needs a [decision] table"
-                )
-            if child and parent in canonical and key in {
-                part.split(".")[-1] for part in canonical if part.startswith(f"{parent}.")
-            }:
-                fail(
-                    f".agent-framework.toml defines {name}.{key} as a value; "
-                    f"sync --update-manifest needs a [{name}] table"
-                )
-        if name in canonical:
-            if name in sections:
-                fail(f".agent-framework.toml has duplicate [{name}]; resolve it before sync --update-manifest")
-            sections[name] = block
-    present: dict[str, dict[str, str]] = {}
-    for name, block in sections.items():
-        expected = canonical[name]
-        keys: dict[str, str] = {}
-        for line in block[1:]:
-            assignment = toml_assignment(line)
-            if assignment is None:
-                continue
-            key, raw = assignment
-            if key in keys:
-                fail(f".agent-framework.toml has duplicate key {name}.{key}; resolve it before sync --update-manifest")
-            if key not in expected:
-                fail(
-                    f".agent-framework.toml [{name}] has non-canonical key {key!r}; "
-                    "move it out of the managed section before sync --update-manifest"
-                )
-            if toml_value_kind(raw) != toml_value_kind(expected[key]):
-                fail(
-                    f".agent-framework.toml [{name}] {key} is {toml_value_kind(raw)}, "
-                    f"template expects {toml_value_kind(expected[key])}; "
-                    "incompatible target structure for sync --update-manifest"
-                )
-            keys[key] = raw.strip()
-        present[name] = keys
-    return sections, present
-
-
-def validate_manifest_decisions(text: str, canonical: dict[str, dict[str, str]]) -> None:
-    """Validate the complete merge result: parseable TOML plus every canonical key/table."""
     data = parse_toml_text(text, ".agent-framework.toml")
-    counts: dict[str, int] = {}
-    for name, _ in toml_blocks(text.splitlines(keepends=True)):
-        if name in canonical:
-            counts[name] = counts.get(name, 0) + 1
-    for name, keys in canonical.items():
-        if counts.get(name) != 1:
-            fail(f".agent-framework.toml result has {counts.get(name, 0)} [{name}] sections; expected exactly one")
-        node: object = data
-        for part in name.split("."):
-            if not isinstance(node, dict) or part not in node:
-                fail(f".agent-framework.toml result is missing [{name}]")
-            node = node[part]
-        if not isinstance(node, dict):
-            fail(f".agent-framework.toml result has incompatible [{name}] structure")
-        for key in keys:
-            if key not in node:
-                fail(f".agent-framework.toml result is missing {name}.{key}")
+    original = dict(data)
+    data.pop("decision", None)
+    # These generated defaults never controlled runtime behavior. Keep custom
+    # project values and extensions rather than guessing their intent.
+    for name in ("orchestration", "caveman"):
+        if data.get(name) is True:
+            del data[name]
+    if data.get("project") == {"rules": "AGENTS.md"}:
+        del data["project"]
+    verification = data.get("verification")
+    if isinstance(verification, dict) and set(verification) == {"tests", "analyze"} and all(v is True for v in verification.values()):
+        del data["verification"]
+    if data == original:
+        return text
 
+    def key(name: str) -> str:
+        return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name, ensure_ascii=False)
 
-def merge_manifest_decisions(text: str, canonical: dict[str, dict[str, str]]) -> tuple[str, bool]:
-    """Additively fill missing canonical `[decision*]` keys/tables, byte-preserving otherwise."""
-    lines = text.splitlines(keepends=True)
-    eol = toml_line_ending(lines)
-    blocks = toml_blocks(lines)
-    sections, present = check_manifest_decision_structure(blocks, canonical)
-    for name in MANIFEST_DECISION_SECTIONS:
-        if name not in sections:
-            continue
-        expected = canonical[name]
-        missing = [key for key in expected if key not in present[name]]
-        if not missing:
-            continue
-        block = sections[name]
-        insert_at = 1
-        for index, line in enumerate(block):
-            if toml_assignment(line) is not None:
-                insert_at = index + 1
-        additions = [
-            f"{key} = {manifest_decision_value(name, key, expected[key])}{eol}" for key in missing
-        ]
-        block[insert_at:insert_at] = additions
-    merged = "".join(line for _, block in blocks for line in block)
-    appended = [
-        name for name in MANIFEST_DECISION_SECTIONS if name not in sections
-    ]
-    if appended:
-        if merged and not merged.endswith("\n"):
-            merged = merged[:-1] if merged.endswith("\r") else merged + eol
-        while merged.endswith(eol + eol):
-            merged = merged[: -len(eol)]
-        chunks = []
-        for name in appended:
-            chunks.append(eol)
-            chunks.append(f"[{name}]{eol}")
-            for key, value in canonical[name].items():
-                chunks.append(f"{key} = {manifest_decision_value(name, key, value)}{eol}")
-        merged += "".join(chunks)
-    validate_manifest_decisions(merged, canonical)
-    return merged, merged != text
+    def value(item) -> str:
+        if isinstance(item, bool):
+            return "true" if item else "false"
+        if isinstance(item, str):
+            return json.dumps(item, ensure_ascii=False)
+        if isinstance(item, (int, float)):
+            return str(item)
+        if isinstance(item, list):
+            return "[" + ", ".join(value(entry) for entry in item) + "]"
+        if isinstance(item, dict):
+            return "{ " + ", ".join(f"{key(k)} = {value(v)}" for k, v in item.items()) + " }"
+        fail("unsupported manifest value; no settings were changed")
+
+    blocks = []
+    def emit(table: dict, path: tuple[str, ...] = ()) -> None:
+        lines = ["[" + ".".join(map(key, path)) + "]"] if path else []
+        lines.extend(f"{key(k)} = {value(v)}" for k, v in table.items() if not isinstance(v, dict))
+        if lines:
+            blocks.append("\n".join(lines))
+        for k, v in table.items():
+            if isinstance(v, dict):
+                emit(v, (*path, k))
+    emit(data)
+    rebuilt = "\n\n".join(blocks) + "\n"
+    if parse_toml_text(rebuilt, ".agent-framework.toml") != data:
+        fail("manifest regeneration changed a project setting")
+    return rebuilt
 
 
 def write_bytes_atomic(path: Path, payload: bytes, *, manifest_base: bytes | None = None) -> None:
@@ -1461,7 +1308,7 @@ def write_bytes_atomic(path: Path, payload: bytes, *, manifest_base: bytes | Non
 
 
 def update_manifest(root: Path) -> bool:
-    """Fill missing canonical decision structure; return whether the manifest changed."""
+    """Remove retired settings atomically on normal sync."""
     path = manifest_path(root)
     try:
         original = path.read_bytes()
@@ -1471,9 +1318,8 @@ def update_manifest(root: Path) -> bool:
         text = original.decode("utf-8")
     except UnicodeDecodeError as error:
         fail(f"cannot decode .agent-framework.toml: {error}")
-    canonical = canonical_manifest_decisions()
-    merged, changed = merge_manifest_decisions(text, canonical)
-    if not changed:
+    merged = rebuild_manifest(text)
+    if merged == text:
         return False
     backup = root / ".agent-managed" / "backups" / MANIFEST_UPDATE_BACKUP
     backup.parent.mkdir(parents=True, exist_ok=True)
@@ -1510,6 +1356,7 @@ def write_manifest(
             text = (FRAMEWORK / "templates/agent-framework.toml").read_text(encoding="utf-8")
     else:
         text = (FRAMEWORK / "templates/agent-framework.toml").read_text(encoding="utf-8")
+    text = rebuild_manifest(text)
     text = replace_manifest_value(text, "framework_version", f'"{MAJOR}"')
     text = replace_manifest_value(text, "profile", f'"{profile}"')
     text = replace_manifest_value(text, "harnesses", "[" + ", ".join(f'"{item}"' for item in harnesses) + "]")
@@ -1833,7 +1680,7 @@ def sync_agents(root: Path, backup: bool, *, force: bool = False) -> bool:
     if starts == 1:
         before, rest = original.split(MARKER_START, 1)
         _, after = rest.split(MARKER_END, 1)
-        updated = before.rstrip() + "\n\n" + block + after
+        updated = (before.rstrip() + "\n\n" if before.strip() else "") + block + after
     else:
         if backup and path.exists():
             backups = root / ".agent-managed/backups"
@@ -2990,13 +2837,9 @@ def command_sync(args: argparse.Namespace) -> None:
 def _perform_sync(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     data = parse_manifest(root)
-    if getattr(args, "update_manifest", False):
-        # Runs before any managed write: a malformed or incompatible manifest
-        # aborts sync without leaving partially managed files behind.
-        manifest_changed = update_manifest(root)
+    manifest_changed = update_manifest(root)
+    if manifest_changed:
         data = parse_manifest(root)
-    else:
-        manifest_changed = False
     print(f"MANIFEST: {'updated' if manifest_changed else 'unchanged'}")
     copy_assets(root, data["profile"])
     changed = sync_agents(root, backup=False)
@@ -3410,17 +3253,13 @@ def project_route_readiness(root: Path, data: dict, catalog: dict | None, allowe
     return readiness
 
 
-def project_provider_report(root: Path) -> dict | None:
+def project_provider_report(root: Path, data: dict | None) -> dict | None:
     """Project-scoped harness/provider/route diagnosis; None without a manifest.
 
     Never reads or prints credentials: availability comes from exit codes
     and model IDs only (see catalog.provider_discovery_status).
     """
-    if not manifest_path(root).is_file():
-        return None
-    try:
-        data = parse_manifest(root)
-    except SystemExit:
+    if data is None:
         return None
     policy = manifest_provider(data)
     primary = data["harnesses"][0]
@@ -3487,16 +3326,23 @@ def command_env(args: argparse.Namespace) -> None:
     if args.json and args.yes:
         fail("env --json cannot be combined with --yes because JSON never changes the environment")
     root = Path(args.root).resolve()
+    # Fail before probing or repairing a project with an invalid manifest.
+    data = parse_manifest(root) if manifest_path(root).is_file() else None
+    memory_enabled = data is None or data.get("ai_memory", True)
+    requirements = environment_requirements()
+    if not memory_enabled:
+        requirements = tuple(requirement for requirement in requirements if requirement.id != "ai-memory")
     context = environment_runtime.EnvironmentContext.current(root)
     service = environment_runtime.EnvironmentService(
         context,
-        environment_requirements(),
+        requirements,
         harnesses=SUPPORTED_HARNESSES,
     )
     report = service.inspect()
-    project = project_provider_report(root)
+    project = project_provider_report(root, data)
     if args.json:
         payload = report.to_dict()
+        payload["aiMemoryEnabled"] = memory_enabled
         if project is not None:
             payload["project"] = project
         print(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True))
@@ -3504,6 +3350,8 @@ def command_env(args: argparse.Namespace) -> None:
             raise SystemExit(1)
         return
     print(render_environment_report(report))
+    if not memory_enabled:
+        print("AI_MEMORY: disabled")
     if project is not None:
         print(render_project_report(project))
     if report.healthy and (project is None or project["healthy"]):
@@ -3844,11 +3692,6 @@ def main() -> None:
     init.set_defaults(func=command_init)
     sync = sub.add_parser("sync")
     sync.add_argument("--replace-managed", action="store_true", help="back up and restore modified framework-owned harness adapters")
-    sync.add_argument(
-        "--update-manifest",
-        action="store_true",
-        help="additively fill missing canonical [decision]/.jev/.policy/.context keys in .agent-framework.toml",
-    )
     sync.add_argument("--memory-workspace")
     sync.add_argument("--memory-project")
     sync.add_argument("--refresh-models", action="store_true")

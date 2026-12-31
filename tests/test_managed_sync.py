@@ -42,17 +42,38 @@ class ManagedSyncTests(unittest.TestCase):
             agent_kit.sync_harness_adapters(root, data)
             self.assertTrue(config.is_symlink())
 
+    def test_sync_removes_retired_owned_runtime_preserving_local_extension(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            agent_kit.copy_assets(root, "generic")
+            tree = root / agent_kit.MANAGED_REL
+            retired = tree / "state/decision_jev.py"
+            retired.write_text("# retired experimental adapter\n")
+            local = tree / "state/project_extension.py"
+            local.write_text("# local extension\n")
+            metadata = tree / "metadata.toml"
+            inventory = agent_kit.metadata_inventory(agent_kit.load_toml(metadata))
+            inventory["state/decision_jev.py"] = hashlib.sha256(retired.read_bytes()).hexdigest()
+            text = metadata.read_text()
+            lines = [line for line in text.splitlines() if not line.startswith("framework_inventory = ")]
+            metadata.write_text("\n".join(lines) + "\nframework_inventory = " +
+                                json.dumps(json.dumps(inventory, sort_keys=True)) + "\n")
+            agent_kit.copy_assets(root, "generic")
+            self.assertFalse(retired.exists())
+            self.assertEqual("# local extension\n", local.read_text())
+
     def test_manifest_edit_after_merge_is_preserved(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             manifest = root / '.agent-framework.toml'
             manifest.write_text('profile = "generic"\nframework_version = "1"\nharnesses = ["opencode"]\n')
-            original = agent_kit.merge_manifest_decisions
-            def edit(text, canonical):
-                result = original(text, canonical)
+            original = agent_kit.rebuild_manifest
+            manifest.write_text(manifest.read_text() + '[decision]\nenabled = false\n')
+            def edit(text):
+                result = original(text)
                 manifest.write_text(text + '# editor\n')
                 return result
-            with mock.patch.object(agent_kit, 'merge_manifest_decisions', side_effect=edit):
+            with mock.patch.object(agent_kit, 'rebuild_manifest', side_effect=edit):
                 with self.assertRaisesRegex(ValueError, 'manifest changed'):
                     agent_kit.update_manifest(root)
             self.assertTrue(manifest.read_text().endswith('# editor\n'))
@@ -227,7 +248,7 @@ class ManagedSyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw).resolve()
             manifest = root / '.agent-framework.toml'
-            manifest.write_text(f'profile = "generic"\nharnesses = ["opencode"]\nframework_version = "{agent_kit.MAJOR}"\n')
+            manifest.write_text(f'profile = "generic"\nharnesses = ["opencode"]\nframework_version = "{agent_kit.MAJOR}"\n[decision]\nenabled = false\n')
             before = manifest.read_bytes()
             agent_kit.copy_assets(root, 'generic')
             tree = root / agent_kit.MANAGED_REL
@@ -250,7 +271,7 @@ class ManagedSyncTests(unittest.TestCase):
                 if Path(source) == previous and Path(target) == tree:
                     events.append('asset copyback succeeded')
                 return result
-            args = self.sync_args(root); args.update_manifest = True
+            args = self.sync_args(root)
             with mock.patch.object(agent_kit.os, 'replace', side_effect=fail_install), mock.patch.object(agent_kit.shutil, 'copytree', side_effect=observe_copyback), mock.patch.object(agent_kit, 'write_bytes_atomic', side_effect=observe_manifest):
                 with self.assertRaises((OSError, ValueError)):
                     agent_kit.command_sync(args)

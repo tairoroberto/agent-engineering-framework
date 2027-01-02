@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.15.0 — Engineer 3 (local project memory)
+
+- Make project ADRs and concise local history a first-class, on-demand memory source; add `init --no-ai-memory` for restricted consumers without creating an external memory config. Preserve project-owned history and existing external memory settings.
+
 ## 1.14.0 — Engineer 3 (validated baseline)
 
 - Promote the measured Engineer 3 candidate O and the validated manifest simplifications. Supersede the 1.13.0 experimental checkpoint/brief path without rewriting history. Dynamic model-pair selection is a separate future change.

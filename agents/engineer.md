@@ -11,9 +11,9 @@ their original protocol and receipts.
 1. Start from the nearest working implementation (Ponytail). Before designing,
    identify existing contracts, callers, architecture tests, reusable components
    and behavior to preserve, including failure paths. Read only relevant
-   project rules/profile/skills. Query ai-memory for a specific unresolved
-   decision only when enabled in the manifest and authorized; read its policy first
-   and recheck at most five
+   project rules/profile/skills. For a relevant prior decision or lesson, follow
+   `core/memory.md` (local first; ai-memory only when enabled and authorized).
+   Recheck at most five
    relevant hits against source. Use Serena references if available, otherwise
    targeted search for uncertain consumers. Check dynamic callers separately,
    track unresolved symbols, and resolve facts before asking business questions.

@@ -1669,6 +1669,48 @@ class AgentKitTest(unittest.TestCase):
             self.assertEqual(caveman_before, (home / ".agents" / "skills" / "caveman" / "SKILL.md").read_bytes())
             self.assertEqual(tlc_before, (home / ".agents" / "skills" / "tlc-spec-driven" / ".skill-meta.json").read_bytes())
 
+    def test_local_memory_install_preserves_project_adrs_and_history(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "consumer"
+            root.mkdir()
+            adr = root / "docs/adr/001-cache.md"
+            adr.parent.mkdir(parents=True)
+            adr.write_text("# Cache boundary\nKeep session cache in controllers.\n")
+            history = root / "docs/engineering-history.md"
+            history.write_text("# Lessons\n- Preserve refresh retry; verified in tests.\n")
+            paths = (adr, history)
+            originals = [path.read_bytes() for path in paths]
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(
+                root, "init", "--profile", "generic", "--no-ai-memory").stdout)
+            self.assertFalse(agent_kit.parse_manifest(root)["ai_memory"])
+            self.assertFalse((root / ".ai-memory.toml").exists())
+            managed = root / agent_kit.MANAGED_REL
+            self.assertIn("core/memory.md", (root / "AGENTS.md").read_text())
+            self.assertIn("docs/adr/", (managed / "core/memory.md").read_text())
+            self.assertIn("docs/engineering-history.md", (managed / "core/memory.md").read_text())
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(root, "sync").stdout)
+            self.assertIn("AGENTS: unchanged", self.run_cli(root, "sync").stdout)
+            self.assertEqual(originals, [path.read_bytes() for path in paths])
+            self.assertFalse((root / ".ai-memory.toml").exists())
+
+    def test_no_ai_memory_does_not_silently_overwrite_enabled_consumer(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "consumer"
+            root.mkdir()
+            self.run_cli(root, "init", "--profile", "generic")
+            manifest = root / ".agent-framework.toml"
+            memory = root / ".ai-memory.toml"
+            before = manifest.read_bytes(), memory.read_bytes()
+            blocked = self.run_cli(root, "init", "--no-ai-memory", check=False)
+            self.assertNotEqual(0, blocked.returncode)
+            self.assertIn("existing manifest enables ai-memory", blocked.stderr)
+            self.assertEqual(before, (manifest.read_bytes(), memory.read_bytes()))
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(
+                root, "init", "--force", "--yes", "--reuse-model-lock", "--no-ai-memory").stdout)
+            self.assertFalse(agent_kit.parse_manifest(root)["ai_memory"])
+            self.assertEqual(before[1], memory.read_bytes())
+            self.assertIn("AI_MEMORY: disabled", self.run_cli(root, "sync").stdout)
+
     def test_env_with_memory_disabled_keeps_copilot_project_free_of_memory(self):
         with tempfile.TemporaryDirectory() as raw:
             base = Path(raw)

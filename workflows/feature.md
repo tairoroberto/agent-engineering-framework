@@ -3,7 +3,7 @@
 Intent: take a product or technical feature, or a fix, from requested outcome to proportionately verified result.
 
 1. Load project rules, manifest, selected profile, and only relevant `engineering-protocol` sections.
-2. Use targeted ai-memory only when a prior decision, subsystem history, failed approach, or handoff could change the scope. Treat it as historical evidence, never authority.
+2. Use targeted local-first history per `core/memory.md` only when a prior decision, subsystem history, failed approach, or handoff could change the scope.
 3. Size the work before writing code (see `core/spec-contract.md`): an untracked change the operator declares LOW/LOW may run inline with `--trivial`; the request text never grants that. Everything else goes through the spec path below. `agent-kit feature|continue` enforces this: it refuses a proposal with `TASKS_REQUIRED` or `TASKS_NOT_SYNCED` until tracked tasks exist.
 4. Spec path, all under `.specs/features/<feature>/` with no extra instruction from the user:
    - Specify with `tlc-spec-driven`: discover facts in code/docs yourself, ask the user only real decisions (scope, behavior, trade-offs), and write `spec.md` with numbered requirements/scenarios and open questions. Add `design.md` only when the size calls for it. A bug fix uses a short spec: defect, expected behavior, regression scenario.

@@ -1341,6 +1341,7 @@ def write_manifest(
     provider_allowed: list[str] | None = None,
     provider_strict: bool | None = None,
     preserve_provider: bool = False,
+    no_ai_memory: bool = False,
 ) -> None:
     path = manifest_path(root)
     if path.exists():
@@ -1348,6 +1349,8 @@ def write_manifest(
             data = parse_manifest(root)
             if data["profile"] != profile:
                 fail(f"existing profile is {data['profile']!r}; do not overwrite project manifest")
+            if no_ai_memory and data.get("ai_memory", True):
+                fail("existing manifest enables ai-memory; set ai_memory = false and sync, or use init --force --no-ai-memory")
             return
         try:
             text = path.read_text(encoding="utf-8")
@@ -1359,6 +1362,8 @@ def write_manifest(
     text = rebuild_manifest(text)
     text = replace_manifest_value(text, "framework_version", f'"{MAJOR}"')
     text = replace_manifest_value(text, "profile", f'"{profile}"')
+    if no_ai_memory:
+        text = replace_manifest_value(text, "ai_memory", "false")
     text = replace_manifest_value(text, "harnesses", "[" + ", ".join(f'"{item}"' for item in harnesses) + "]")
     if orchestrator_model:
         text = replace_manifest_value(text, "orchestrator_model", json.dumps(orchestrator_model))
@@ -2530,6 +2535,7 @@ def _command_init_locked(args: argparse.Namespace, root: Path) -> None:
             provider_default=provider_default,
             provider_allowed=provider_allowed,
             provider_strict=provider_strict,
+            no_ai_memory=args.no_ai_memory,
         )
         data = parse_manifest(root)
         policy = manifest_provider(data)
@@ -3687,6 +3693,7 @@ def main() -> None:
     init.add_argument("--discover-models", action="store_true")
     init.add_argument("--opencode-pure-discovery", action="store_true", help="OpenCode 1 only: omit external plugins during model discovery; normal sessions remain unchanged")
     init.add_argument("--orchestrator-model")
+    init.add_argument("--no-ai-memory", action="store_true", help="disable ai-memory in the project manifest before bootstrap")
     init.add_argument("--memory-workspace")
     init.add_argument("--memory-project")
     init.set_defaults(func=command_init)

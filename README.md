@@ -8,7 +8,8 @@ New implementation requests use [Engineer](docs/engineer.md) in the primary sess
 
 ## Layers and authority
 
-`Framework -> technology profile -> project rules` is loading order. Authority: `framework invariants -> project AGENTS.md -> current source -> ai-memory history`. Memory is historical evidence, never a rules engine.
+`Framework -> technology profile -> project rules` is loading order. Authority: `framework invariants -> project AGENTS.md -> current source -> project ADRs/history and optional ai-memory`. Memory is historical evidence, never a rules engine. Use repository ADRs and
+concise local history first; ai-memory is optional.
 
 Framework owns how agents cooperate. A project owns architecture, commands, release policy, domain rules, and AGENTS.md outside managed block.
 
@@ -85,7 +86,7 @@ Framework: `.agent-managed/agent-engineering-framework/**`, content between `age
 
 ## Harnesses, profiles, memory
 
-Codex, OpenCode, Copilot, and Claude Code load the same managed core; adapters define discovery/capability only. `generic`, `flutter`, `laravel`, and `kotlin-multiplatform` contain reusable discovery/validation guidance only. Use ai-memory through targeted retrieval; current source and project rules win contradictions.
+Codex, OpenCode, Copilot, and Claude Code load the same managed core; adapters define discovery/capability only. `generic`, `flutter`, `laravel`, and `kotlin-multiplatform` contain reusable discovery/validation guidance only. Use local ADRs and lessons through targeted retrieval; use ai-memory only if enabled and authorized. Current source and project rules win contradictions.
 
 `skills/engineering-protocol` is the single shared protocol activation point. It composes canonical `core/` policy rather than duplicating it. Technology profiles and project extensions supply only their own layer.
 

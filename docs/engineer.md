@@ -109,7 +109,9 @@ privately. An aborted session requires separate usage reconciliation.
 
 After approval use `learn` with scope (task/project/profile/framework), note
 and evidence (event digest). Candidates are deduplicated and remain local.
-Promote to ai-memory only when enabled and authorized; review first. Never promote a project-specific
+Promote reviewed reusable project lessons to local history under `core/memory.md`;
+record agreed decisions as ADRs. Promote to ai-memory only when enabled and
+authorized. Never promote a project-specific
 exception to a general rule automatically.
 
 ## Engineer 3

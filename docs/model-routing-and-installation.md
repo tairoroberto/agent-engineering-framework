@@ -33,6 +33,22 @@ managed assets, removes only obsolete ledger entries, and runs `doctor`. Any
 failure restores the inventory. It never recursively removes `.opencode`,
 `.codex`, `.github`, or `.claude`.
 
+## Local project memory (including restricted environments)
+
+For a new project without ai-memory, run
+`agent-kit init --profile generic --harness opencode --provider copilot --no-ai-memory`
+(select the project's actual profile). Existing consumers set `ai_memory = false`
+in the manifest, then run `agent-kit sync`. No memory bootstrap or environment
+probe/repair is performed. This does not disable separately installed capture
+plugins/MCP; verify that they are disabled in the corporate harness before
+starting work. Do not use an external memory service for restricted projects.
+
+Use the project's current ADR and history conventions, or `docs/adr/` and
+`docs/engineering-history.md`. Read only relevant decisions or lessons; add
+agreed decisions and reviewed reusable lessons with evidence links, not raw
+sessions. These files are project-owned and survive sync/reinstall. See
+`core/memory.md`. They work with ai-memory enabled too.
+
 ## ai-memory bootstrap
 
 When `ai_memory = true`, `init`, `init --force`, and `sync` use the same
